@@ -3,7 +3,7 @@ import {projectedElements,projectView,projectedElementAxes} from './views.js';
 import {elementAnchors} from './transforms.js';
 import {verticalRange} from './vertical.js';
 import {elementTilts,applyElementTilts} from './spatial.js';
-import {snapTargets,snapTranslation} from './snapping.js';
+import {snapTargets,snapTranslation,outlineEdges,nearestIntersection} from './snapping.js';
 import {guidePoints} from './construction-guides.js';
 import {findElement,elementPosition} from './elements.js';
 
@@ -12,13 +12,15 @@ export function viewSnapTargets(floor,view,excludedIds=[],options={}){
  const excluded=new Set(excludedIds);
  if(view==='top'||view==='bottom'){
   const targets=snapTargets(floor,excludedIds,options.axes,options),point=p=>({...p,...projectView({...p,z:floor.elevation},view)});
-  return {points:targets.points.map(point),lines:targets.lines.map(l=>({...l,center:point(l.center),direction:{x:l.direction.x,y:l.direction.y*(view==='bottom'?-1:1)}})),segments:targets.segments.map(s=>({...s,a:point(s.a),b:point(s.b)}))};
+  const projectSegment=s=>({...s,a:point(s.a),b:point(s.b)});
+  return {points:targets.points.map(point),lines:targets.lines.map(l=>({...l,center:point(l.center),direction:{x:l.direction.x,y:l.direction.y*(view==='bottom'?-1:1)}})),segments:targets.segments.map(projectSegment),edges:targets.edges.map(projectSegment)};
  }
- const points=[],lines=[],segments=[];
+ const points=[],lines=[],segments=[],edges=[];
  for(const {element:e,parts} of projectedElements(floor,view)){
   if(excluded.has(e.id))continue;
   const host=floor.walls.find(w=>w.openings.some(o=>o.id===e.id));if(host&&excluded.has(host.id))continue;
   const own=[];
+  for(const part of parts)edges.push(...outlineEdges(part,e.id));
   for(const part of parts)for(let i=0;i<part.length;i++){
    const p=part[i],q=part[(i+1)%part.length];own.push({...p,id:e.id,role:'Угол'},{x:(p.x+q.x)/2,y:(p.y+q.y)/2,id:e.id,role:'Середина'});
   }
@@ -38,13 +40,14 @@ export function viewSnapTargets(floor,view,excludedIds=[],options={}){
   const projected=guidePoints(e).map(p=>({...projectView({...p,z:floor.elevation},view),id:e.id,role:p.role||'Опорная точка'}));points.push(...projected);
   if(e.type==='line'&&projected.length>=2&&Math.hypot(projected[0].x-projected.at(-1).x,projected[0].y-projected.at(-1).y)>1e-7)segments.push({a:projected[0],b:projected.at(-1),id:e.id});
  }
- return {points,lines,segments};
+ return {points,lines,segments,edges};
 }
 export function viewSnapSet(floor,ids,view,options={}){
  const selected=new Set(ids);for(const wall of floor.walls)if(selected.has(wall.id))for(const opening of wall.openings)selected.add(opening.id);
  for(const board of floor.structures||[])if(board.mounts?.length&&board.mounts.every(m=>selected.has(m.capId)))selected.add(board.id);
  const all=viewSnapTargets(floor,view,[],options);
- const anchors=all.points.filter(p=>selected.has(p.id)),targets={points:all.points.filter(p=>!selected.has(p.id)),lines:all.lines.filter(l=>!selected.has(l.id)),segments:all.segments.filter(s=>!selected.has(s.id))};
+ const stationary=entries=>entries.filter(entry=>!selected.has(entry.id));
+ const anchors=all.points.filter(p=>selected.has(p.id)),targets={points:stationary(all.points),lines:stationary(all.lines),segments:stationary(all.segments),edges:stationary(all.edges)};
  const item=findElement(floor,[...ids][0]);let reference=anchors[0];
  if(item){const e=item.element,[bottom,top]=verticalRange(e,item.host),z=e.elevation??(e.kind==='slab'?e.baseElevation||0:bottom);reference=projectView({...elementPosition(e,item.host),z:z+floor.elevation},view);}
  return {anchors,targets,reference};
@@ -59,6 +62,11 @@ export function snapViewTranslation(floor,ids,view,dx,dy,tolerance,options={}){
     const moved={x:anchor.x+dx,y:anchor.y+dy},gap=target[axis]-moved[axis];
     if(options.alignment===false&&Math.abs(moved[other]-target[other])>1e-7)continue;
     if(Math.abs(gap)<tolerance&&(!best||Math.abs(gap)<Math.abs(best.gap)))best={gap,target,moved};
+   }
+   for(const anchor of set.anchors){
+    const moved={x:anchor.x+dx,y:anchor.y+dy};
+    const hit=nearestIntersection(moved,set.targets,tolerance,{axes:options.axes,onlyAxis:axis});
+    if(hit&&(!best||hit.distance<=Math.abs(best.gap)+1e-8))best={gap:hit.point[axis]-moved[axis],target:hit.marker,moved};
    }
    if(best){result[axis==='x'?'dx':'dy']+=best.gap;const aligned={...best.moved,[axis]:best.target[axis]};result.guides=[{a:best.target,b:aligned,component:axis}];result.marker=Math.abs(aligned[other]-best.target[other])<1e-7?best.target:null;result.label=result.marker?best.target.role:'Выравнивание';}
   }else result=snapTranslation(floor,ids,dx,dy,tolerance,{...options,...set});

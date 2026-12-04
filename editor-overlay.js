@@ -2,6 +2,7 @@ import {findElement} from './elements.js';
 import {elementFrame,elementAxes,framePoint,transformHandles,elementAngle,groupRotation} from './transforms.js';
 import {axisElements,elementVisible} from './selection.js';
 import {isRoundStructure} from './structures.js';
+import {INTERSECTION_ROLE} from './snapping.js';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const line=(a,b,attrs='')=>`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" ${attrs}/>`;
 export function groupRotationOverlay(floor,ids,unit,mirror=false){
@@ -43,6 +44,16 @@ export function editorOverlay(floor,{selectedId,selectedIds=new Set(),axes=false
   if(e.mode!=='angle')output+=`<text x="${corners[2].x+8*unit}" y="${corners[2].y+17*unit}" font-size="${11*unit}" fill="#2164ff" class="editor-measure">${esc(label)}</text>`;
  }
  for(const g of feedback.guides||[]){let a=g.a,b=g.b;if(g.component==='x'){a={x:g.a.x,y:bounds.y};b={x:g.a.x,y:bounds.y+bounds.h};}if(g.component==='y'){a={x:bounds.x,y:g.a.y};b={x:bounds.x+bounds.w,y:g.a.y};}output+=line(a,b,`class="alignment-guide${g.axis?' axis-guide':''}"`);}
- if(feedback.marker){const m=feedback.marker,r=5*unit;output+=`<g data-snap-type="${esc(feedback.label||m.role)}" class="snap-marker">${m.role?.includes('Середина')?`<path d="M${m.x} ${m.y-r}l${r} ${2*r}h${-2*r}Z"/>`:`<circle cx="${m.x}" cy="${m.y}" r="${r}"/>`}<rect x="${m.x+9*unit}" y="${m.y-21*unit}" width="${130*unit}" height="${19*unit}" rx="${3*unit}" class="snap-label-bg"/><text x="${m.x+15*unit}" y="${m.y-8*unit}" font-size="${11*unit}">${esc(feedback.label||m.role)}</text></g>`;}
+ if(feedback.marker){
+  const m=feedback.marker,r=5*unit;
+  const symbol=m.role===INTERSECTION_ROLE?intersectionMark(m,r):m.role?.includes('Середина')
+   ?`<path d="M${m.x} ${m.y-r}l${r} ${2*r}h${-2*r}Z"/>`
+   :`<circle cx="${m.x}" cy="${m.y}" r="${r}"/>`;
+  output+=`<g data-snap-type="${esc(feedback.label||m.role)}" class="snap-marker">${symbol}<rect x="${m.x+9*unit}" y="${m.y-21*unit}" width="${130*unit}" height="${19*unit}" rx="${3*unit}" class="snap-label-bg"/><text x="${m.x+15*unit}" y="${m.y-8*unit}" font-size="${11*unit}">${esc(feedback.label||m.role)}</text></g>`;
+ }
  return `<g class="editor-overlay">${output}</g>`+(interactive&&selectedIds.size>1?groupRotationOverlay(floor,selectedIds,unit):'');
+}
+
+export function intersectionMark({x,y},radius){
+ return `<path d="M${x-radius} ${y-radius}L${x+radius} ${y+radius}M${x-radius} ${y+radius}L${x+radius} ${y-radius}" fill="none" vector-effect="non-scaling-stroke"/>`;
 }

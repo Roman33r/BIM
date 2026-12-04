@@ -1,15 +1,81 @@
 import {findElement} from './elements.js';
-import {elementAnchors,elementAxes,elementFrame,framePoint,add,sub,mul,dot,length} from './transforms.js';
+import {elementAnchors,elementAxes,elementFrame,elementFootprint,framePoint,add,sub,mul,dot,length} from './transforms.js';
 import {floorElements,elementVisible} from './selection.js';
+import {wallSegments} from './model.js';
+import {rimBoardSegments,isRoundStructure} from './structures.js';
+
+export const INTERSECTION_ROLE='Пересечение';
+
+export function outlineEdges(points,id){
+ return points.map((a,index)=>({a,b:points[(index+1)%points.length],id}));
+}
+
+function planEdges(element,floor){
+ if(element.kind==='wall'){
+  const frame=elementFrame(element);
+  return wallSegments(element).flatMap(([start,end])=>outlineEdges([
+   framePoint(frame,start,0),framePoint(frame,end,0),
+   framePoint(frame,end,frame.h),framePoint(frame,start,frame.h)
+  ],element.id));
+ }
+ if(element.type==='rim'){
+  return rimBoardSegments(element,floor.sourceStructures||floor.structures).flatMap(board=>
+   outlineEdges(elementFootprint({...element,...board}),element.id));
+ }
+ if(['slab','framing','foundation','furniture'].includes(element.kind)&&!isRoundStructure(element)){
+  return outlineEdges(elementFootprint(element),element.id);
+ }
+ return [];
+}
+
 export function snapTargets(floor,excludedId,axes=true,options={}){
- const excluded=new Set(Array.isArray(excludedId)?excludedId:[excludedId]), points=[], lines=[],segments=[];
+ const excluded=new Set(Array.isArray(excludedId)?excludedId:[excludedId]), points=[], lines=[],segments=[],edges=[];
  for(const {element,host} of floorElements(floor)){
   if(excluded.has(element.id) || excluded.has(host?.id) || !elementVisible(element,options)) continue;
   points.push(...elementAnchors(element,host).map(p=>({...p,id:element.id})));
   if(element.kind==='guide'&&element.type==='line')segments.push(element);
+  edges.push(...planEdges(element,floor));
   if(axes && options.axisTypes?.[element.kind]!==false) lines.push(...elementAxes(element,host).map(a=>({...a,id:element.id})));
  }
- return {points,lines,segments};
+ return {points,lines,segments,edges};
+}
+
+const cross=(a,b)=>a.x*b.y-a.y*b.x;
+
+export function nearestIntersection(point,targets,tolerance,{axes=true,onlyAxis}={}){
+ if(!targets.segments?.length&&!targets.edges?.length&&(!axes||!targets.lines?.length))return null;
+ const segments=[...(targets.segments||[]),...(targets.edges||[])];
+ if(axes)for(const axis of targets.lines||[]){
+  const reach=mul(axis.direction,axis.extent);
+  segments.push({a:sub(axis.center,reach),b:add(axis.center,reach),id:axis.id});
+ }
+ // Only lines that pass within the cursor's snap radius can meet inside it.
+ const nearby=[];
+ const limit=tolerance*tolerance;
+ for(const segment of segments){
+  const {a,b}=segment,direction=sub(b,a),square=dot(direction,direction);
+  if(square<1e-16)continue;
+  const offset=sub(point,a),t=Math.max(0,Math.min(1,dot(offset,direction)/square));
+  const gap=sub(offset,mul(direction,t));
+  if(dot(gap,gap)<=limit)nearby.push({segment,direction,square});
+ }
+ let best=null,bestSquare=limit;
+ for(let i=0;i<nearby.length;i++)for(let j=i+1;j<nearby.length;j++){
+  const {segment:first,direction:u,square:uSquare}=nearby[i];
+  const {segment:second,direction:v,square:vSquare}=nearby[j];
+  if(first.id!==undefined&&first.id===second.id)continue;
+  const determinant=cross(u,v);
+  if(determinant*determinant<=1e-20*uSquare*vSquare)continue;
+  const offset=sub(second.a,first.a),t=cross(offset,v)/determinant,s=cross(offset,u)/determinant;
+  if(Math.min(t,s)<-1e-9||Math.max(t,s)>1+1e-9)continue;
+  const intersection=add(first.a,mul(u,t)),gap=sub(point,intersection),square=dot(gap,gap);
+  if(onlyAxis&&Math.abs(gap[onlyAxis==='x'?'y':'x'])>1e-7)continue;
+  if(square<=bestSquare){
+   bestSquare=square;
+   best={point:intersection,distance:Math.sqrt(square),marker:{...intersection,role:INTERSECTION_ROLE},label:INTERSECTION_ROLE,guides:[]};
+  }
+ }
+ return best;
 }
 
 export function snapWallTranslation(wall, otherWalls, dx, dy, tolerance) {
@@ -56,6 +122,8 @@ export function snapWallTranslation(wall, otherWalls, dx, dy, tolerance) {
 }
 export function snapPoint(point,targets,tolerance,{alignment=true,axes=true}={}){
  let best=null;for(const target of targets.points){const distance=length(sub(point,target));if(distance<=tolerance&&(!best||distance<best.distance))best={point:{x:target.x,y:target.y},distance,marker:target,label:target.role,guides:[]};}
+ const intersection=nearestIntersection(point,targets,tolerance,{axes});
+ if(intersection&&(!best||intersection.distance<=best.distance+1e-8))best=intersection;
  if(best)return {...best,guides:alignment?[{a:best.point,b:point,component:'x'},{a:best.point,b:point,component:'y'}]:[]};
  for(const segment of targets.segments||[]){
   const vector=sub(segment.b,segment.a),square=dot(vector,vector);
@@ -79,11 +147,20 @@ export function snapTranslation(floor,id,dx,dy,tolerance,options={}){
   return item?elementAnchors(item.element,item.host):[];
  });
  const targets=options.targets??snapTargets(floor,ids,options.axes,options);
- let pointBest=null,axisBest=null;const align={};
+ let pointBest=null,guideBest=null,axisBest=null;const align={};
  for(const anchor of anchors){const moved={x:anchor.x+dx,y:anchor.y+dy},result=snapPoint(moved,targets,tolerance,options),correction=sub(result.point,moved);
-  if(result.marker){const record={...result,correction,anchor:moved};if(result.label==='Ось симметрии'){if(!axisBest||result.distance<axisBest.distance)axisBest=record;}else if(!pointBest||result.distance<pointBest.distance)pointBest=record;}
+  if(result.marker){
+   const record={...result,correction,anchor:moved};
+   if(result.label==='Ось симметрии'){
+    if(!axisBest||result.distance<axisBest.distance)axisBest=record;
+   }else if(result.label==='Вспомогательная линия'){
+    if(!guideBest||result.distance<guideBest.distance)guideBest=record;
+   }else if(!pointBest||result.distance<pointBest.distance||result.label===INTERSECTION_ROLE&&Math.abs(result.distance-pointBest.distance)<1e-8){
+    pointBest=record;
+   }
+  }
   else for(const guide of result.guides){const key=guide.component;if(!align[key]||Math.abs(correction[key])<Math.abs(align[key].correction[key]))align[key]={guide,correction};}
  }
- const best=pointBest||axisBest;if(best)return {dx:dx+best.correction.x,dy:dy+best.correction.y,guides:best.guides.concat(options.alignment===false?[]:[{a:best.anchor,b:best.point}]),marker:best.marker,label:best.label};
+ const best=pointBest||guideBest||axisBest;if(best)return {dx:dx+best.correction.x,dy:dy+best.correction.y,guides:best.guides.concat(options.alignment===false?[]:[{a:best.anchor,b:best.point}]),marker:best.marker,label:best.label};
  const guides=[];for(const key of ['x','y'])if(align[key]){if(key==='x')dx+=align[key].correction.x;else dy+=align[key].correction.y;guides.push(align[key].guide);}return {dx,dy,guides,marker:null,label:guides.length?'Выравнивание':''};
 }

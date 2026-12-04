@@ -5,7 +5,7 @@ import {findElement,listElements,elementPosition,translateElement,translateSelec
 import {loadProjects,saveProjects,CATALOG_KEY,LEGACY_KEY} from './project-store.js';
 import {elementFrame,elementAngle,elementAnchors,transformHandles,resizeElement,rotateElement,setElementAngle,normalAngle,length,sub,isSimplePolygon,groupRotation,rotateSelection} from './transforms.js';
 import {groupRotationOverlay} from './editor-overlay.js';
-import {snapTargets,snapPoint,snapTranslation,snapWallTranslation} from './snapping.js';
+import {snapTargets,snapPoint,snapTranslation,snapWallTranslation,INTERSECTION_ROLE} from './snapping.js';
 import {AXIS_TYPES,extendSelection,selectInPlan,selectionBounds,showSelectionBox} from './selection.js';
 import {angleLabel,angleRadius,angleValue,linearDimensionOffset} from './annotations.js';
 import {materialNames} from './materials.js';
@@ -813,11 +813,10 @@ function previewElementDrag(point,shift=false,disableSnap=false,unit=pixelUnit()
    if(preferences.snap&&!disableSnap){
     const wallSnap=original.element.kind==='wall'&&preferences.guides&&!shift
      ?snapWallTranslation(original.element,sourceFloor.walls.filter(w=>!drag.ids.includes(w.id)&&isElementShown(sourceFloor,w)),dx,dy,tol):null;
-    if(wallSnap?.guides.length===2)feedback=wallSnap;
-    else{
-     const generic=snapTranslation(sourceFloor,drag.ids,dx,dy,tol,{alignment:preferences.guides,axes:preferences.axes,targets:drag.targets,anchors:drag.anchors});
-     feedback=generic.marker?generic:wallSnap??generic;
-    }
+    const generic=snapTranslation(sourceFloor,drag.ids,dx,dy,tol,{alignment:preferences.guides,axes:preferences.axes,targets:drag.targets,anchors:drag.anchors});
+    if(generic.label===INTERSECTION_ROLE)feedback=generic;
+    else if(wallSnap?.guides.length===2)feedback=wallSnap;
+    else feedback=generic.marker?generic:wallSnap??generic;
     if(feedback.label){dx=feedback.dx;dy=feedback.dy;}
    }
    if(!feedback.label&&preferences.gridSnap&&!disableSnap){

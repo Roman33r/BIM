@@ -1,4 +1,6 @@
 import {visibleFloor} from './visibility.js';
+import {INTERSECTION_ROLE} from './snapping.js';
+import {intersectionMark} from './editor-overlay.js';
 import {elementFootprint,elementFrame} from './transforms.js';
 import {elementTilts,applyElementTilts,convexOutline} from './spatial.js';
 import {verticalRange,canMoveVertical} from './vertical.js';
@@ -121,7 +123,11 @@ export function renderOrthographic(floors,view,{selectedIds=new Set(),unit=.02,d
   if(guide.component==='y'){a={x:bounds.x,y:a.y};b={x:bounds.x+bounds.w,y:a.y};}
   svg+=`<path d="M${a.x} ${a.y}L${b.x} ${b.y}" class="alignment-guide${guide.axis?' axis-guide':''}" pointer-events="none"/>`;
  }
- if(shown.marker)svg+=`<g pointer-events="none" class="projected-snap-marker" data-snap-type="${esc(shown.label||'Привязка')}"><circle cx="${shown.marker.x}" cy="${shown.marker.y}" r="${5*unit}" fill="none" stroke="#087f76" stroke-width="2" vector-effect="non-scaling-stroke"/><text x="${shown.marker.x+9*unit}" y="${shown.marker.y-9*unit}" font-size="${11*unit}" fill="${dark?'#80e1d6':'#087f76'}">${esc(shown.label||'Привязка')}</text></g>`;
+ if(shown.marker){
+  const marker=shown.marker,color=dark?'#80e1d6':'#087f76',radius=5*unit;
+  const symbol=shown.label===INTERSECTION_ROLE?intersectionMark(marker,radius):`<circle cx="${marker.x}" cy="${marker.y}" r="${radius}" fill="none" vector-effect="non-scaling-stroke"/>`;
+  svg+=`<g pointer-events="none" class="projected-snap-marker" data-snap-type="${esc(shown.label||'Привязка')}"><g stroke="${color}" stroke-width="2">${symbol}</g><text x="${marker.x+9*unit}" y="${marker.y-9*unit}" font-size="${11*unit}" fill="${color}">${esc(shown.label||'Привязка')}</text></g>`;
+ }
  return svg;
 }
 export function selectOrthographic(floor,view,rect){

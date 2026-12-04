@@ -230,7 +230,7 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
  }
  content+=constructionPlan(floor,selectedIds,unit);
  if(holeXray)content+=renderHoleXray([...referenceFloors,floor],'top',dark);
- content+=editorOverlay(floor,{selectedId,axes,axisTypes,labels,dimensions,interactive,unit,feedback,bounds});
+ content+=editorOverlay(floor,{selectedId,selectedIds,axes,axisTypes,labels,dimensions,interactive,unit,feedback,bounds});
  if(dimensions&&interactive)content+=pileSelectionOverlay(floor,selectedIds,unit);
  if(pileArea){
   const x=Math.min(pileArea.a.x,pileArea.b.x),y=Math.min(pileArea.a.y,pileArea.b.y);

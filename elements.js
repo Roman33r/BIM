@@ -135,3 +135,17 @@ export function detachFixings(floor,id){
 export function preservedFixings(floor,selected){
  return [...floor.structures,...floor.slabs].filter(e=>selected.has(e.id)&&e.fixings?.every(f=>[f.capId,f.fastenerId,...f.accessoryIds].every(id=>selected.has(id)))).map(e=>[e,structuredClone(e.fixings)]);
 }
+
+export function assemblySelection(floor,ids){
+ const selected=linkedPileSelection(floor,ids);
+ for(const part of [...floor.structures,...floor.slabs]){
+  if(part.mounts?.length&&part.mounts.every(mount=>selected.has(mount.capId)))selected.add(part.id);
+  if(!part.fixings?.length||!part.fixings.every(fixing=>selected.has(fixing.capId)))continue;
+  selected.add(part.id);
+  for(const fixing of part.fixings){
+   selected.add(fixing.fastenerId);
+   for(const id of fixing.accessoryIds)selected.add(id);
+  }
+ }
+ return selected;
+}

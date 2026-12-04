@@ -53,6 +53,7 @@
 .plan-pane:has(.draw-length-form:not([hidden])) .measure-result{bottom:100px}
 .rotation-controls{display:flex;justify-content:flex-end;gap:5px;margin-top:-8px;margin-bottom:12px}
 .rotation-controls .button{height:26px;padding:0 7px;font-size:10px}
+#group-rotation-form + .rotation-controls{margin-top:8px}
 .inspector-tabs{display:flex;gap:4px;padding:6px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:2}
 .inspector-tabs button{flex:1;height:32px;border-radius:5px;color:var(--secondary);font-size:12px}
 .inspector-tabs button[aria-pressed=true]{color:var(--blue);background:var(--blue-light)}

@@ -1,9 +1,10 @@
 import {createDemo,createEmptyProject,clone,wallLength,uid,projectPoint,canPlaceOpening,polygonArea,validateProject} from './model.js';
 import {renderPlan,exportSVG,planBounds} from './plan.js';
 import {hydrateIcons} from './icons.js';
-import {findElement,listElements,elementPosition,translateElement,translateSelection,detachFixings,makeFurniture,setOpeningDoor,moveSelectionToFloor,FLOOR_COLLECTIONS,FURNITURE_TYPES} from './elements.js';
+import {findElement,listElements,elementPosition,translateElement,translateSelection,detachFixings,makeFurniture,setOpeningDoor,moveSelectionToFloor,FLOOR_COLLECTIONS,FURNITURE_TYPES,assemblySelection} from './elements.js';
 import {loadProjects,saveProjects,CATALOG_KEY,LEGACY_KEY} from './project-store.js';
-import {elementFrame,elementAngle,elementAnchors,transformHandles,resizeElement,rotateElement,setElementAngle,normalAngle,length,sub,isSimplePolygon} from './transforms.js';
+import {elementFrame,elementAngle,elementAnchors,transformHandles,resizeElement,rotateElement,setElementAngle,normalAngle,length,sub,isSimplePolygon,groupRotation,rotateSelection} from './transforms.js';
+import {groupRotationOverlay} from './editor-overlay.js';
 import {snapTargets,snapPoint,snapTranslation,snapWallTranslation} from './snapping.js';
 import {AXIS_TYPES,extendSelection,selectInPlan,selectionBounds,showSelectionBox} from './selection.js';
 import {angleLabel,angleRadius,angleValue,linearDimensionOffset} from './annotations.js';
@@ -111,7 +112,8 @@ function renderPlanView(){
  updateViewBox();
  if(planDirection!=='top'){
   $('draw-length-form').hidden=true;$('measure-result').hidden=true;
-  $('plan-svg').innerHTML=renderOrthographic([...otherFloors(),floor()],planDirection,{selectedIds,unit:pixelUnit(),dark:preferences.dark,grid:preferences.grid,gridStep:preferences.gridStep,holeXray:preferences.holeXray,textures:preferences.textures,feedback:editorFeedback,bounds:camera,axes:preferences.axes,axisTypes:preferences.axisTypes});
+  const unit=pixelUnit();
+  $('plan-svg').innerHTML=renderOrthographic([...otherFloors(),floor()],planDirection,{selectedIds,unit,dark:preferences.dark,grid:preferences.grid,gridStep:preferences.gridStep,holeXray:preferences.holeXray,textures:preferences.textures,feedback:editorFeedback,bounds:camera,axes:preferences.axes,axisTypes:preferences.axisTypes})+(planDirection==='bottom'&&tool==='select'&&selectedIds.size>1?groupRotationOverlay(floor(),selectedIds,unit,true):'');
   return;
  }
  const start=drawingStart();
@@ -269,9 +271,15 @@ function renderGroupInspector(node){
  const items=[...selectedIds].map(id=>findElement(floor(),id)).filter(Boolean);
  const transferable=items.some(item=>!item.host);
  const fields=commonProperties(items);
+ const rotation=groupRotation(floor(),selectedIds);
  const allHaveMaterial=items.every(item=>typeof item.element.material==='string');
  const materials=[...new Set(items.map(item=>item.element.material))];
  node.innerHTML=`<div class="group-selection-header"><i data-icon="cursor"></i><h2>Выбрано объектов: ${items.length}</h2><p>Перетащите любой выбранный объект, чтобы переместить всё выделение.</p></div>
+ <section class="property-section"><h2 class="section-heading">Поворот всей группы</h2>${rotation?`
+ <form id="group-rotation-form"><div class="property-row"><label for="group-rotation-angle">На угол</label><div class="input-unit"><input id="group-rotation-angle" type="number" step="any" min="-360" max="360" required placeholder="45"><span>°</span></div></div>
+ <button class="button opening-action" type="submit">Повернуть группу</button></form>
+ <div class="rotation-controls"><button type="button" class="button" data-group-turn="-90" aria-label="Повернуть группу на −90°">−90°</button><button type="button" class="button" data-group-turn="90" aria-label="Повернуть группу на +90°">+90°</button></div>
+ <p class="property-note">Вокруг общего центра, с сохранением расстояний.</p>`:'<p class="property-note">Чтобы повернуть двери или окна, включите их стены в выделение.</p>'}</section>
  <section class="property-section group-fields"><h2 class="section-heading">Общие параметры</h2><p class="property-note">«Разные» означает разные значения. Изменённое поле применяется ко всем выделенным объектам.</p>
  ${fields.map(f=>`<div class="property-row"><label for="group-${f.key}">${escapeHTML(f.label)}</label>${f.key==='holeCount'?`<select id="group-${f.key}" data-group-property="${f.key}">${f.value===null?'<option value="" selected disabled>Разные</option>':''}${[0,2,4,8].map(n=>`<option value="${n}" ${n===f.value?'selected':''}>${n}</option>`).join('')}</select>`:`<div class="input-unit"><input id="group-${f.key}" aria-label="${escapeHTML(f.label)} группы" type="number" step="any" data-group-property="${f.key}" value="${f.value===null?'':Number(f.value.toFixed(2))}" placeholder="Разные"><span>${f.unit}</span></div>`}</div>`).join('')}
  </section><section class="property-section"><h2 class="section-heading">Сдвиг всей группы</h2>${[['dx','X'],['dy','Y'],['dz','Z']].filter(([key])=>key!=='dz'||items.every(i=>canMoveVertical(i.element))).map(([key,label])=>`<div class="property-row"><label for="group-${key}">По ${label}</label><div class="input-unit"><input id="group-${key}" aria-label="Сдвиг группы по ${label}" type="number" step="1" data-group-property="${key}" value="0"><span>мм</span></div></div>`).join('')}<p class="property-note">Сдвиг сохраняет расстояния между объектами. Углы выше задают поворот каждой детали.</p></section>
@@ -285,6 +293,10 @@ function renderGroupInspector(node){
    </select></div>`:''}
   ${items.some(item=>item.host&&!selectedIds.has(item.host.id))?'<p class="property-note">Проёмы переносятся между этажами вместе со стенами.</p>':''}
  </section>`;
+ const turn=degrees=>{if(normalAngle(degrees))mutate(()=>rotateSelection(floor(),selectedIds,degrees),'Группа повёрнута на '+fmt(degrees,2)+'°');};
+ const rotationForm=$('group-rotation-form');
+ if(rotationForm)rotationForm.onsubmit=event=>{event.preventDefault();turn($('group-rotation-angle').valueAsNumber);};
+ node.querySelectorAll('[data-group-turn]').forEach(button=>button.onclick=()=>turn(Number(button.dataset.groupTurn)));
  node.querySelectorAll('[data-group-property]').forEach(input=>{
   const apply=()=>{if(!input.isConnected||input.value.trim()==='')return;const key=input.dataset.groupProperty,scale=fields.find(f=>f.key===key)?.scale||1000,value=Number(input.value)/scale;mutate(()=>applyBulkProperty(floor(),selectedIds,key,value),'Свойства выделенных объектов изменены');};
   input.onchange=apply;input.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();apply();}};
@@ -731,13 +743,14 @@ function beginElementDrag(id,point,handle=null){
  if(!findElement(floor(),id))return;
  if(!selectedIds.has(id))select(id);
  else editorFeedback={};
- const ids=[...linkedPileSelection(floor(),selectedIds)];
- for(const part of [...floor().structures,...floor().slabs])if(part.fixings?.length&&part.fixings.every(f=>ids.includes(f.capId))){if(!ids.includes(part.id))ids.push(part.id);for(const f of part.fixings)for(const key of [f.fastenerId,...f.accessoryIds])if(!ids.includes(key))ids.push(key);}
- for(const board of floor().structures)if(board.mounts?.length&&board.mounts.every(m=>ids.includes(m.capId))&&!ids.includes(board.id))ids.push(board.id);
+ const ids=[...assemblySelection(floor(),selectedIds)];
+ const rotationIds=handle==='rotate-group'?[...selectedIds]:null;
+ const rotationCenter=rotationIds?groupRotation(floor(),rotationIds)?.center:null;
+ if(rotationIds&&!rotationCenter)return;
  const options=sceneOptions();
  const direction=point.view||planDirection,frame=elementFrame(findElement(floor(),id).element),[low,high]=verticalRange(findElement(floor(),id).element,findElement(floor(),id).host);
  const depth=point.depth??(['top','bottom'].includes(direction)?floor().elevation+(low+high)/2:['front','back'].includes(direction)?frame.center.y:frame.center.x);
- movement={before:snapshot(),id,ids,handle,start:{x:point.x,y:point.y,...(point.z!==undefined?{z:point.z}:{}),...(point.view?{view:point.view}:{}),...(point.depth!==undefined?{depth:point.depth}:{})},view:direction,depth,projected:{},valid:null,
+ movement={before:snapshot(),id,ids,handle,rotationIds,rotationCenter,start:{x:point.x,y:point.y,...(point.z!==undefined?{z:point.z}:{}),...(point.view?{view:point.view}:{}),...(point.depth!==undefined?{depth:point.depth}:{})},view:direction,depth,projected:{},valid:null,
   targets:snapTargets(floor(),ids,preferences.axes,options),anchors:selectionAnchors(floor(),ids)};
 }
 function selectionAnchors(current,ids){
@@ -779,10 +792,13 @@ function previewElementDrag(point,shift=false,disableSnap=false,unit=pixelUnit()
    dx=result.dx;dy=result.dy;feedback=accurateFeedback({...result,plane:{view:direction,depth:drag.depth}},set.anchors.map(p=>({x:p.x+dx,y:p.y+dy})));
    const delta=viewDelta(dx,dy,direction);if(delta.x||delta.y)translateSelection(candidateFloor,drag.ids,delta.x,delta.y);
    if(delta.z)translateVertical(candidateFloor,drag.ids,delta.z);description='Перемещение в плоскости вида';
-  }else if(drag.handle==='rotate'){
-   const center=elementFrame(original.element,original.host).center,initial=Math.atan2(drag.start.y-center.y,drag.start.x-center.x),current=Math.atan2(point.y-center.y,point.x-center.x),angle=elementAngle(original.element),raw=angle+(current-initial)*180/Math.PI;
+  }else if(drag.handle==='rotate'||drag.handle==='rotate-group'){
+   const group=drag.handle==='rotate-group';
+   const center=drag.rotationCenter||elementFrame(original.element,original.host).center,initial=Math.atan2(drag.start.y-center.y,drag.start.x-center.x),current=Math.atan2(point.y-center.y,point.x-center.x),angle=group?0:elementAngle(original.element),raw=angle+(current-initial)*180/Math.PI;
    let target=raw;if(shift)target=Math.round(raw/15)*15;else if(preferences.snap&&!disableSnap&&Math.abs(raw-Math.round(raw/45)*45)<3)target=Math.round(raw/45)*45;
-   rotateElement(candidateFloor,drag.id,normalAngle(target-angle));description='Поворот · '+fmt(normalAngle(target),1)+'°';feedback={guides:[{a:center,b:point,axis:true}]};
+   if(group)rotateSelection(candidateFloor,drag.rotationIds,target,center);
+   else rotateElement(candidateFloor,drag.id,normalAngle(target-angle));
+   description=(group?'Поворот группы · ':'Поворот · ')+fmt(normalAngle(target),1)+'°';feedback={guides:[{a:center,b:point,axis:true}]};
   }else if(drag.handle){
    let target={x:point.x,y:point.y};
    if(preferences.snap&&!disableSnap){feedback=snapPoint(target,drag.targets,tol,{alignment:preferences.guides,axes:preferences.axes});if(feedback.label)target=feedback.point;}
@@ -1131,13 +1147,15 @@ surface.addEventListener('pointerdown',event=>{
  let handle=event.target.closest('[data-handle]');const ctrl=event.ctrlKey||event.metaKey;
  let element=event.target.closest('[data-element]');
  if(handle&&ctrl)element=document.elementsFromPoint(event.clientX,event.clientY).find(node=>node.hasAttribute('data-element'));
- const id=element?.dataset.element||handle?.dataset.owner;
+ const id=(!ctrl&&handle?.dataset.owner)||element?.dataset.element;
  const item=id?findElement(floor(),id):null;
- if(handle&&handle.dataset.handle!=='rotate'&&item?.element.a&&!item.host){const f=elementFrame(item.element),dx=p.x-f.center.x,dy=p.y-f.center.y;if(Math.abs(dx*f.u.x+dy*f.u.y)<=8*pixelUnit()&&Math.abs(dx*f.v.x+dy*f.v.y)<f.h/2)handle=null;}
+ if(handle&&!handle.dataset.handle.startsWith('rotate')&&item?.element.a&&!item.host){const f=elementFrame(item.element),dx=p.x-f.center.x,dy=p.y-f.center.y;if(Math.abs(dx*f.u.x+dy*f.u.y)<=8*pixelUnit()&&Math.abs(dx*f.v.x+dy*f.v.y)<f.h/2)handle=null;}
  const extend=extendSelection(event);
  surface.setPointerCapture(event.pointerId);
  if((handle&&!ctrl)||id&&!extend){
-  beginElementDrag(id,p,handle?.dataset.handle||(verticalMode?'vertical':planDirection!=='top'?'view-plane':null));
+  const mirror=handle?.dataset.handle==='rotate-group'&&planDirection==='bottom';
+  beginElementDrag(id,mirror?{x:p.x,y:-p.y}:p,handle?.dataset.handle||(verticalMode?'vertical':planDirection!=='top'?'view-plane':null));
+  if(movement)movement.mirrorRotation=mirror;
   if(movement){movement.pointerStart=pointerPosition(event);surface.classList.add('moving-element');}
  }else marquee={pointerStart:pointerPosition(event),worldStart:p,extend,id,active:false};
 });
@@ -1151,7 +1169,7 @@ surface.addEventListener('pointermove',event=>{
   return;
  }
  if(movement){
-  if(movement.valid||length(sub(pointerPosition(event),movement.pointerStart||pointerPosition(event)))>=4)previewElementDrag(p,event.shiftKey,event.altKey);
+  if(movement.valid||length(sub(pointerPosition(event),movement.pointerStart||pointerPosition(event)))>=4)previewElementDrag(movement.mirrorRotation?{x:p.x,y:-p.y}:p,event.shiftKey,event.altKey);
   return;
  }
  cursorPoint=p;updateCoordinates();

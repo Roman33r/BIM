@@ -1,4 +1,4 @@
-import {findElement,detachFixings} from './elements.js';
+import {findElement,detachFixings,assemblySelection,preservedFixings} from './elements.js';
 import {angleGeometry} from './annotations.js';
 import {isLinearStructure,isRoundStructure,isPileCap,pileFootprintDiameter} from './structures.js';
 import {guidePoints} from './construction-guides.js';
@@ -98,12 +98,51 @@ export function rotateElement(floor,id,degrees){
  const found=findElement(floor,id);if(!found)throw new Error('Элемент не найден.');const {element:e,host}=found;if(host)throw new Error('Поворот проёма определяется стеной.');
  delete e.mounts;
  detachFixings(floor,id);
- const f=elementFrame(e),center=f.center;
- if(e.kind==='guide'&&e.type==='point')return found;
+ rotateAbout(e,elementFrame(e).center,degrees);
+ return found;
+}
+function rotateAbout(e,center,degrees){
+ if(e.mode==='angle')e.vertex=rotatePoint(e.vertex,center,degrees);
  if(e.a){e.a=rotatePoint(e.a,center,degrees);e.b=rotatePoint(e.b,center,degrees);}
  else if(e.points){e.points=e.points.map(p=>rotatePoint(p,center,degrees));e.rotation=normalAngle((e.rotation||0)+degrees);}
- else if(!isRoundStructure(e)){const origin=rotatePoint({x:e.x,y:e.y},center,degrees);e.x=origin.x;e.y=origin.y;e.rotation=normalAngle((e.rotation||0)+degrees);}
- return found;
+ else{
+  const origin=rotatePoint(e,center,degrees);
+  e.x=origin.x;e.y=origin.y;
+  if(!isRoundStructure(e)&&!(e.kind==='guide'&&e.type==='point'))e.rotation=normalAngle((e.rotation||0)+degrees);
+ }
+}
+
+export function groupRotation(floor,ids){
+ const selected=new Set(ids),items=[...selected].map(id=>findElement(floor,id)).filter(Boolean);
+ if(items.length<2||items.some(({host})=>host&&!selected.has(host.id)))return null;
+ const roots=items.filter(({host})=>!host);
+ if(!roots.length)return null;
+ const center=mul(roots.reduce((sum,{element})=>add(sum,elementFrame(element).center),{x:0,y:0}),1/roots.length);
+ let top=center.y,bottom=center.y;
+ for(const {element} of roots){
+  for(const point of [...elementFootprint(element),...elementAnchors(element)]){
+   top=Math.min(top,point.y);bottom=Math.max(bottom,point.y);
+  }
+ }
+ return {center,top,bottom,owner:roots[0].element.id};
+}
+
+export function rotateSelection(floor,ids,degrees,center){
+ const rotation=groupRotation(floor,ids);
+ if(!rotation)throw new Error('Для поворота проёмов выделите их стены.');
+ if(!Number.isFinite(degrees))throw new Error('Введите корректный угол.');
+ degrees=normalAngle(degrees);
+ if(!degrees)return;
+ const selected=assemblySelection(floor,ids),connections=preservedFixings(floor,selected);
+ for(const id of selected){
+  const item=findElement(floor,id);
+  if(!item||item.host)continue;
+  const e=item.element;
+  detachFixings(floor,id);
+  if(e.mounts&&!e.mounts.every(mount=>selected.has(mount.capId)))delete e.mounts;
+  rotateAbout(e,center||rotation.center,degrees);
+ }
+ for(const [part,fixings] of connections)part.fixings=fixings;
 }
 export function setElementAngle(floor,id,angle){
  const found=findElement(floor,id);

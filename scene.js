@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import {openingSpan,wallBlocks,wallLength} from './model.js';
 import {buildFurniture} from './furniture-scene.js';
-import {elementFrame,framePoint,elementAxes,transformHandles} from './transforms.js';
+import {elementFrame,framePoint,elementAxes,transformHandles,groupRotation} from './transforms.js';
 import {axisElements,elementVisible,extendSelection,selectionBounds,showSelectionBox} from './selection.js';
 import {icon} from './icons.js';
 import {findElement} from './elements.js';
@@ -280,7 +280,17 @@ export function createScene(container,onSelect,gestures={}){
     label(activeGroup,`${axis==='x'?'Общая длина':'Общая ширина'} ${Math.round(length*1000)} мм`,(start.x+end.x)/2,.3,(start.y+end.y)/2,'',true);
    }
   }
-  rotationTarget=selected&&!selected.host&&elementVisible(selected.element,opts)&&opts.interactive!==false?selected.element:null;
+  rotationTarget=null;
+  if(opts.interactive!==false){
+   const selection=ids.size>1?groupRotation(floor,ids):null;
+   if(selection){
+    const owner=findElement(floor,selection.owner).element;
+    rotationTarget={id:selection.owner,group:selection,elevation:verticalRange(owner)[1]};
+   }else if(selected&&!selected.host&&elementVisible(selected.element,opts)){
+    const element=selected.element;
+    rotationTarget={id:element.id,element,elevation:isStructure(element)?element.elevation:0};
+   }
+  }
   function guideLine(a,b,color){
    const geometry=new THREE.BufferGeometry().setFromPoints([toScene(a),toScene(b)]);
    const line=new THREE.Line(geometry,new THREE.LineDashedMaterial({color,dashSize:.15,gapSize:.08,depthTest:false}));
@@ -336,13 +346,19 @@ export function createScene(container,onSelect,gestures={}){
   ground.visible=preset!=='bottom';
   camera.lookAt(target);renderer.render(scene,camera);
   const pose=`${preset}:${angle.toFixed(3)}:${polar.toFixed(3)}`;if(pose!==lastPose){lastPose=pose;gestures.pose?.({preset,angle,polar});}
-  const handle=rotationTarget&&transformHandles(rotationTarget,null,.035).find(h=>h.key==='rotate');
   rotationButton.hidden=true;
-  if(handle){
-   const screen=toScene(handle,isStructure(rotationTarget)?rotationTarget.elevation:0).project(camera);
-   if(Math.abs(screen.x)<.93&&Math.abs(screen.y)<.91&&Math.abs(screen.z)<1){
-    rotationButton.style.left=(screen.x+1)*50+'%';rotationButton.style.top=(1-screen.y)*50+'%';
-    rotationButton.hidden=false;
+  if(rotationTarget){
+   const {group:selection,element,elevation}=rotationTarget;
+   const sideView=selection&&!['orbit','top','bottom'].includes(preset);
+   const handle=selection?{x:selection.center.x,y:preset==='bottom'?selection.bottom+.4:selection.top-.4}:transformHandles(element,null,.035).find(h=>h.key==='rotate');
+   if(handle){
+    const screen=toScene(sideView?selection.center:handle,elevation).project(camera);
+    if(sideView)screen.y+=60/container.clientHeight;
+    if(Math.abs(screen.x)<.93&&Math.abs(screen.y)<.91&&Math.abs(screen.z)<1){
+     rotationButton.style.left=(screen.x+1)*50+'%';rotationButton.style.top=(1-screen.y)*50+'%';
+     rotationButton.setAttribute('aria-label',selection?'Повернуть группу вокруг Z':'Повернуть элемент вокруг Z');
+     rotationButton.hidden=false;
+    }
    }
   }
   dirty=false;
@@ -399,6 +415,7 @@ export function createScene(container,onSelect,gestures={}){
   drag=null;marquee.hidden=true;return true;
  }
  const clientPoint=event=>({x:event.clientX,y:event.clientY});
+ const screenRotationPoint=(event,plane)=>({x:plane.center.x+(event.clientX-plane.x)*.01,y:plane.center.y+(event.clientY-plane.y)*.01});
  container.addEventListener('contextmenu',event=>event.preventDefault());
  container.addEventListener('pointerdown',event=>{
   if(drag||!event.isPrimary||![0,1,2].includes(event.button))return;
@@ -408,11 +425,17 @@ export function createScene(container,onSelect,gestures={}){
   renderer.domElement.focus({preventScroll:true});
   if(event.button!==0)drag={mode:'orbit',start,angle,polar};
   else if(rotate&&rotationTarget&&!event.ctrlKey&&!event.metaKey){
-   const planeY=(currentFloor?.elevation??0)+(isStructure(rotationTarget)?rotationTarget.elevation:0);
-   const point=groundPoint(event,0,planeY);
+   const {group,elevation,id}=rotationTarget;
+   const planeY=(currentFloor?.elevation??0)+elevation+(group ? .05 : 0);
+   let rotationPlane=null;
+   if(group&&!['orbit','top','bottom'].includes(preset)){
+    const screen=toScene(group.center,elevation).project(camera),rect=renderer.domElement.getBoundingClientRect();
+    rotationPlane={center:group.center,x:rect.left+(screen.x+1)*rect.width/2,y:rect.top+(1-screen.y)*rect.height/2};
+   }
+   const point=rotationPlane?screenRotationPoint(event,rotationPlane):groundPoint(event,0,planeY);
    if(!point)return;
-   drag={mode:'transform',start,planeY};
-   gestures.start?.(rotationTarget.id,point,'rotate');
+   drag={mode:'transform',start,planeY,rotationPlane};
+   gestures.start?.(id,point,group?'rotate-group':'rotate');
   }else{
    const hit=pick(event),id=hit?.object.userData.elementId||(rotate?rotationTarget?.id:null);
    const planeY=hit?.point.y??currentFloor?.elevation??0,point=groundPoint(event,0,planeY)||(hit?{x:hit.point.x+6,y:hit.point.z+4.5}:null);
@@ -439,6 +462,8 @@ export function createScene(container,onSelect,gestures={}){
    if(point&&adjacent)gestures.move?.({...point,view:drag.view},event.shiftKey,event.altKey,Math.hypot(point.x-adjacent.x,point.y-adjacent.y));
   }else if(drag.mode==='vertical'){
    gestures.move?.({...drag.origin,z:drag.origin.z-dy*drag.scale},event.shiftKey,event.altKey,drag.scale);
+  }else if(drag.rotationPlane){
+   gestures.move?.(screenRotationPoint(event,drag.rotationPlane),event.shiftKey,event.altKey,.01);
   }else if(drag.mode==='transform'){
    const world=groundPoint(event,0,drag.planeY),adjacent=groundPoint(event,1,drag.planeY);
    if(world&&adjacent)gestures.move?.(world,event.shiftKey,event.altKey,Math.hypot(world.x-adjacent.x,world.y-adjacent.y));

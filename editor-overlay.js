@@ -1,10 +1,23 @@
 import {findElement} from './elements.js';
-import {elementFrame,elementAxes,framePoint,transformHandles,elementAngle} from './transforms.js';
+import {elementFrame,elementAxes,framePoint,transformHandles,elementAngle,groupRotation} from './transforms.js';
 import {axisElements,elementVisible} from './selection.js';
 import {isRoundStructure} from './structures.js';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const line=(a,b,attrs='')=>`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" ${attrs}/>`;
-export function editorOverlay(floor,{selectedId,axes=false,axisTypes,labels,dimensions,interactive=false,unit=.02,feedback={},bounds={x:-100,y:-100,w:200,h:200}}={}){
+export function groupRotationOverlay(floor,ids,unit,mirror=false){
+ const group=groupRotation(floor,ids);
+ if(!group)return '';
+ const {x,y:worldY}=group.center,y=mirror?-worldY:worldY;
+ const handleY=(mirror?-group.bottom:group.top)-28*unit;
+ return `<g class="editor-overlay">
+  ${line({x,y},{x,y:handleY},'class="rotation-stem" stroke-dasharray="3 3"')}
+  <circle cx="${x}" cy="${y}" r="${3*unit}" fill="var(--panel,#fff)" stroke="#2164ff" vector-effect="non-scaling-stroke"/>
+  <g data-handle="rotate-group" data-owner="${esc(group.owner)}" role="button" aria-label="Повернуть группу" class="transform-handle rotation-handle" style="cursor:grab"><title>Повернуть группу · Shift: шаг 15°</title>
+   <circle cx="${x}" cy="${handleY}" r="${9*unit}" fill="var(--panel,#fff)" stroke="#2164ff" vector-effect="non-scaling-stroke"/>
+   <path d="M${x-4*unit} ${handleY+unit}a${4*unit} ${4*unit} 0 1 1 ${6*unit} ${-4*unit}m${-2*unit} ${-unit}h${3*unit}v${3*unit}" fill="none" stroke="#2164ff" vector-effect="non-scaling-stroke"/>
+  </g></g>`;
+}
+export function editorOverlay(floor,{selectedId,selectedIds=new Set(),axes=false,axisTypes,labels,dimensions,interactive=false,unit=.02,feedback={},bounds={x:-100,y:-100,w:200,h:200}}={}){
  let output='';const found=findElement(floor,selectedId);
  if(axes){
   for(const {element,host} of axisElements(floor,{axisTypes,labels,dimensions})){
@@ -31,5 +44,5 @@ export function editorOverlay(floor,{selectedId,axes=false,axisTypes,labels,dime
  }
  for(const g of feedback.guides||[]){let a=g.a,b=g.b;if(g.component==='x'){a={x:g.a.x,y:bounds.y};b={x:g.a.x,y:bounds.y+bounds.h};}if(g.component==='y'){a={x:bounds.x,y:g.a.y};b={x:bounds.x+bounds.w,y:g.a.y};}output+=line(a,b,`class="alignment-guide${g.axis?' axis-guide':''}"`);}
  if(feedback.marker){const m=feedback.marker,r=5*unit;output+=`<g data-snap-type="${esc(feedback.label||m.role)}" class="snap-marker">${m.role?.includes('Середина')?`<path d="M${m.x} ${m.y-r}l${r} ${2*r}h${-2*r}Z"/>`:`<circle cx="${m.x}" cy="${m.y}" r="${r}"/>`}<rect x="${m.x+9*unit}" y="${m.y-21*unit}" width="${130*unit}" height="${19*unit}" rx="${3*unit}" class="snap-label-bg"/><text x="${m.x+15*unit}" y="${m.y-8*unit}" font-size="${11*unit}">${esc(feedback.label||m.role)}</text></g>`;}
- return `<g class="editor-overlay">${output}</g>`;
+ return `<g class="editor-overlay">${output}</g>`+(interactive&&selectedIds.size>1?groupRotationOverlay(floor,selectedIds,unit):'');
 }

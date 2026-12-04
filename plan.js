@@ -12,7 +12,7 @@ import {materialPatterns,materialSpec} from './materials.js';
 import {isPileCap,isRoundStructure,pileFootprintDiameter,rimBoardSegments} from './structures.js';
 import {segmentMeasurement} from './measurements.js';
 import {floorTiltProjections} from './spatial.js';
-import {guidePoints,guideDash} from './construction-guides.js';
+import {guidePoints,guideDash,clipInfiniteLine} from './construction-guides.js';
 import {selectedPileDimensions} from './pile-layout.js';
 import {validGridStep} from './grid.js';
 import {capHoles,isFastener,isRingFastener,fastenerFamily} from './hardware.js';
@@ -29,14 +29,17 @@ function dimension(a,b,offset=0.6){
 }
 const coords=points=>points.map(p=>`${n(p.x)},${n(p.y)}`).join(' ');
 const trace=(points,attrs='')=>`<polyline points="${coords(points)}" ${attrs}/>`;
-function constructionPlan(floor,selectedIds,unit){
+function constructionPlan(floor,selectedIds,unit,bounds){
  let output='';
  for(const e of floor.construction||[]){
   const selected=selectedIds.has(e.id),color=selected?'#2164ff':'#bb7c31',points=guidePoints(e);
-  output+=`<g data-element="${esc(e.id)}" data-guide-type="${e.type}" class="movable-element" stroke="${color}" fill="none">`;
+  output+=`<g data-element="${esc(e.id)}" data-guide-type="${e.type}" data-guide-style="${e.style||''}" class="movable-element" stroke="${color}" fill="none">`;
   if(e.type==='line'){
-   output+=trace([e.a,e.b],`stroke-dasharray="${guideDash(e.style)}" stroke-width="${selected?2:1.2}" vector-effect="non-scaling-stroke"`);
-   output+=trace([e.a,e.b],'stroke="transparent" stroke-width="10" vector-effect="non-scaling-stroke"');
+   const stroke=e.style==='infinite'?clipInfiniteLine(e.a,e.b,bounds):[e.a,e.b];
+   if(stroke.length){
+    output+=trace(stroke,`stroke-dasharray="${guideDash(e.style)}" stroke-width="${selected?2:1.2}" vector-effect="non-scaling-stroke"`);
+    output+=trace(stroke,'stroke="transparent" stroke-width="10" vector-effect="non-scaling-stroke"');
+   }
   }
   for(const p of points){
    const radius=(e.type==='point'?5:3)*unit;
@@ -145,7 +148,7 @@ function floorReference(floor,color){
  for(const contour of floorTiltProjections(floor).values())outlines+=close(contour);
  return `<g class="reference-floor" data-reference-floor="${esc(floor.id)}" pointer-events="none" stroke="${color}" fill="none" stroke-width=".026" stroke-dasharray=".08 .07" opacity=".65">${outlines}</g>`;
 }
-export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,holeXray=false,draft=[],angleDraft,dimensionDraft,structurePreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
+export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,holeXray=false,draft=[],infiniteDraft=false,angleDraft,dimensionDraft,structurePreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
  const colors=dark?{'--plan-text':'#dce5f2','--plan-dimension':'#778799','--wall-fill':'#737d8d','--wall-line':'#9ca9bc','--furniture-stroke':'#8794a6','--furniture-fill':'#2b3441','--plant-fill':'#394b40','--plant-stroke':'#758f7c'}:{'--plan-text':'#313b48','--plan-dimension':'#9ba3ae','--wall-fill':'#7f848c','--wall-line':'#525b67','--furniture-stroke':'#939b9f','--furniture-fill':'#fafbf9','--plant-fill':'#f0f5ee','--plant-stroke':'#a0b19c'};
  if(!textures){
   colors['--furniture-fill']='#fff';colors['--plant-fill']='#fff';
@@ -159,6 +162,7 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
   <pattern id="grid-major" width="${major}" height="${major}" patternUnits="userSpaceOnUse"><rect width="${major}" height="${major}" fill="url(#grid-minor)"/><path d="M${major} 0H0V${major}" fill="none" stroke="${majorColor}" stroke-width="1.15" vector-effect="non-scaling-stroke"/></pattern>
   ${tilePattern}</defs>`;
  floor=visibleFloor(floor);referenceFloors=referenceFloors.map(visibleFloor);
+ const guideBounds=bounds||planBounds(floor,referenceFloors);
  const surfaceFill=material=>textures?`url(#material-${materialSpec(material).id})`:'#fff';
  let content=grid?rect(-10000,-10000,20000,20000,'fill="url(#grid-major)"'):'';
  for(const slab of floor.slabs){const attrs=`fill="${surfaceFill(slab.material)}" fill-opacity="${textures?(dark?.28:.24):1}" stroke="${selectedIds.has(slab.id)?'#2164ff':dark?'#526071':'#b5bec8'}" stroke-width="${selectedIds.has(slab.id)?.045:.015}" data-element="${esc(slab.id)}" class="movable-element"`;content+=slab.drillHoles?.length?structureShape(slab,attrs,floor.structures):`<polygon points="${coords(slab.points)}" ${attrs}/>`;}
@@ -216,7 +220,11 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
   }
   content+='</g>';
  }
- if(draft.length)content+=`<polyline points="${draft.map(p=>`${p.x},${p.y}`).join(' ')}" stroke="#2164ff" fill="#2164ff0c" stroke-width=".035" stroke-dasharray=".1 .08" pointer-events="none"/>${draft.map(p=>`<circle cx="${p.x}" cy="${p.y}" r=".055" fill="#2164ff"/>`).join('')}`;
+ if(draft.length){
+  const preview=infiniteDraft&&draft.length===2?clipInfiniteLine(draft[0],draft[1],guideBounds):draft;
+  content+=trace(preview,infiniteDraft?'stroke="#2164ff" fill="none" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="none"':'stroke="#2164ff" fill="#2164ff0c" stroke-width=".035" stroke-dasharray=".1 .08" pointer-events="none"');
+  content+=draft.map(p=>`<circle cx="${p.x}" cy="${p.y}" r=".055" fill="#2164ff" pointer-events="none"/>`).join('');
+ }
  if(dimensionDraft){
   const {a,b,offset}=dimensionDraft;
   content+=`<g class="dimension-preview" pointer-events="none" style="--plan-text:#2164ff;--plan-dimension:#2164ff">${dimension(a,b,offset)}${[a,b].map(p=>`<circle cx="${p.x}" cy="${p.y}" r="${3*unit}" fill="#2164ff"/>`).join('')}</g>`;
@@ -228,7 +236,7 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
   const radius=b?angleRadius(vertex,a,b):0;
   content+=`<g pointer-events="none" style="--plan-text:#2164ff;--plan-dimension:#2164ff">${mark}${b?angularDimension({vertex,a,b,radius},false):a?trace([vertex,a],'stroke="#2164ff" stroke-width=".024"'):''}</g>`;
  }
- content+=constructionPlan(floor,selectedIds,unit);
+ content+=constructionPlan(floor,selectedIds,unit,guideBounds);
  if(holeXray)content+=renderHoleXray([...referenceFloors,floor],'top',dark);
  content+=editorOverlay(floor,{selectedId,selectedIds,axes,axisTypes,labels,dimensions,interactive,unit,feedback,bounds});
  if(dimensions&&interactive)content+=pileSelectionOverlay(floor,selectedIds,unit);
@@ -264,4 +272,4 @@ export function planBounds(floor,referenceFloors=[]){
  for(const p of points){left=Math.min(left,p.x);right=Math.max(right,p.x);top=Math.min(top,p.y);bottom=Math.max(bottom,p.y);}
  return {x:left-1,y:top-1.2,w:Math.max(4,right-left+2),h:Math.max(4,bottom-top+2.4)};
 }
-export function exportSVG(floor,options){const b=planBounds(floor);return `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1500" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" style="--canvas:#fff;background:white">${renderPlan(floor,{...options,dark:false,grid:false,selectedId:null,selectedIds:new Set(),interactive:false,axes:false,measurement:null,feedback:{}}).content}</svg>`;}
+export function exportSVG(floor,options){const b=planBounds(floor);return `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1500" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" style="--canvas:#fff;background:white">${renderPlan(floor,{...options,bounds:b,dark:false,grid:false,selectedId:null,selectedIds:new Set(),interactive:false,axes:false,measurement:null,feedback:{}}).content}</svg>`;}

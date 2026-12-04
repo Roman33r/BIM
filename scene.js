@@ -10,7 +10,7 @@ import {createMaterialTexture,materialSpec} from './materials.js';
 import {STRUCTURE_TYPES,isPileCap,isStructure,memberProfile,rimBoardSegments,screwBladeMesh,screwTipHeight} from './structures.js';
 import {elementTilts,applyElementTilts} from './spatial.js';
 import {verticalRange,canMoveVertical} from './vertical.js';
-import {guidePoints,guideStrokeSegments} from './construction-guides.js';
+import {guidePoints,guideStrokeSegments,clipInfiniteLine} from './construction-guides.js';
 import {selectedPileDimensions} from './pile-layout.js';
 import {isFastener,fastenerRange,capGeometry,fastenerObject} from './hardware.js';
 import {visibleFloor} from './visibility.js';
@@ -22,6 +22,7 @@ export function createScene(container,onSelect,gestures={}){
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
  renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','Редактируемая 3D-модель');container.append(renderer.domElement);
  const scene=new THREE.Scene(),perspective=new THREE.PerspectiveCamera(35,1,.01,2000),orthographic=new THREE.OrthographicCamera(-10,10,10,-10,.01,2000),group=new THREE.Group();const overlays=new THREE.Group();
+ const infiniteGuides=[];
  let camera=perspective,preset='orbit',lastFrame=0,lastPose='';const movementKeys=new Set();
  scene.add(group,overlays);
  const marquee=document.createElement('div');
@@ -211,7 +212,13 @@ export function createScene(container,onSelect,gestures={}){
   if(!annotate)return;
   for(const guide of floor.construction||[]){
    const color=ids.has(guide.id)?0x2164ff:0xbb7c31;
-   if(guide.type==='line'){
+   if(guide.style==='infinite'){
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
+    const line=new THREE.Line(geometry,new THREE.LineBasicMaterial({color}));
+    line.userData.elementId=guide.id;line.visible=false;overlays.add(line);
+    infiniteGuides.push({guide,line,height:floor.elevation+.06});
+   }else if(guide.type==='line'){
     const vertices=guideStrokeSegments(guide).map(p=>new THREE.Vector3(p.x-6,.06,p.y-4.5));
     const line=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(vertices),new THREE.LineBasicMaterial({color}));
     line.userData.elementId=guide.id;layer.add(line);
@@ -248,7 +255,7 @@ export function createScene(container,onSelect,gestures={}){
   for(const layer of [group,overlays])layer.traverse(child=>{if(child.geometry)geometries.add(child.geometry);if(child.material&&!Array.isArray(child.material))materials.add(child.material);});
   for(const geometry of geometries)geometry.dispose();
   for(const m of materials)if(!sharedMaterials.has(m)){m.map?.dispose();m.dispose();}
-  group.clear();overlays.clear();
+  group.clear();overlays.clear();infiniteGuides.length=0;
  }
  function build(floor,ids,opts={}){
   floor=visibleFloor(floor);opts={...opts,floors:opts.floors?.map(visibleFloor)};
@@ -330,6 +337,23 @@ export function createScene(container,onSelect,gestures={}){
  function resize(){const w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);perspective.aspect=w/h;perspective.updateProjectionMatrix();orthographic.aspect=w/h;dirty=true;}
  const observer=new ResizeObserver(resize);observer.observe(container);
  function toScene(point,offset=0){return new THREE.Vector3(point.x-6,(currentFloor?.elevation??0)+offset+.05,point.y-4.5);}
+ function updateInfiniteGuides(){
+  if(!infiniteGuides.length)return;
+  // Bound by the far corners of the visible volume without expanding model-fit bounds.
+  const halfHeight=camera.isOrthographicCamera?camera.top:camera.far*Math.tan(camera.fov*Math.PI/360);
+  const halfWidth=camera.isOrthographicCamera?camera.right:halfHeight*camera.aspect;
+  const radius=Math.hypot(camera.far,halfWidth,halfHeight);
+  const bounds={x:camera.position.x+6-radius,y:camera.position.z+4.5-radius,w:2*radius,h:2*radius};
+  for(const {guide,line,height} of infiniteGuides){
+   const points=clipInfiniteLine(guide.a,guide.b,bounds);
+   line.visible=points.length===2;
+   if(!line.visible)continue;
+   const position=line.geometry.getAttribute('position');
+   points.forEach((point,index)=>position.setXYZ(index,point.x-6,height,point.y-4.5));
+   position.needsUpdate=true;
+   line.geometry.computeBoundingSphere();
+  }
+ }
  function frameLoop(time=0){
   raf=requestAnimationFrame(frameLoop);
   const delta=(time-lastFrame)/1000;lastFrame=time;
@@ -344,7 +368,7 @@ export function createScene(container,onSelect,gestures={}){
    camera.up.fromArray(definition.up);camera.position.copy(target).add(new THREE.Vector3(...definition.direction).multiplyScalar(fittedDistance));
   }
   ground.visible=preset!=='bottom';
-  camera.lookAt(target);renderer.render(scene,camera);
+  camera.lookAt(target);updateInfiniteGuides();renderer.render(scene,camera);
   const pose=`${preset}:${angle.toFixed(3)}:${polar.toFixed(3)}`;if(pose!==lastPose){lastPose=pose;gestures.pose?.({preset,angle,polar});}
   rotationButton.hidden=true;
   if(rotationTarget){
@@ -373,7 +397,8 @@ export function createScene(container,onSelect,gestures={}){
   raycaster.params.Line.threshold=(camera.isOrthographicCamera?(camera.top-camera.bottom):2*camera.position.distanceTo(target)*Math.tan(camera.fov*Math.PI/360))/container.clientHeight*2;
   if(!activeGroup)return;
   activeGroup.updateWorldMatrix(true,true);
-  return raycaster.intersectObjects(activeGroup.children,true).find(hit=>{const id=hit.object.userData.elementId;if(!id)return false;const item=findElement(currentFloor,id);return hit.object.isMesh||['room','dimension','guide'].includes(item?.element.kind);});
+  const pickables=[...activeGroup.children,...infiniteGuides.map(({line})=>line).filter(line=>line.visible)];
+  return raycaster.intersectObjects(pickables,true).find(hit=>{const id=hit.object.userData.elementId;if(!id)return false;const item=findElement(currentFloor,id);return hit.object.isMesh||['room','dimension','guide'].includes(item?.element.kind);});
  }
  function groundPoint(event,offsetX=0,planeY=currentFloor?.elevation??0){
   setRay(event,offsetX);

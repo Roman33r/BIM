@@ -3,6 +3,7 @@ import {isElementShown} from './visibility.js';
 import {angleGeometry} from './annotations.js';
 import {FLOOR_COLLECTIONS} from './elements.js';
 import {floorTiltProjections} from './spatial.js';
+import {clipInfiniteLine} from './construction-guides.js';
 
 export const AXIS_TYPES = Object.freeze({
  wall:'Стены', doorway:'Дверные проёмы', door:'Двери', window:'Окна', slab:'Перекрытия',
@@ -81,6 +82,11 @@ export function selectInPlan(floor, box, options={}) {
  const ids=[],projections=floorTiltProjections(floor);
  for (const {element,host} of floorElements(floor)) {
   if(!elementVisible(element,options))continue;
+  if(box.crossing&&element.kind==='guide'&&element.style==='infinite'){
+   const bounds={x:box.left,y:box.top,w:box.right-box.left,h:box.bottom-box.top};
+   if(clipInfiniteLine(element.a,element.b,bounds).length)ids.push(element.id);
+   continue;
+  }
   const projected=projections.get(element.id);
   if(matchesOutline(outline(element,host),box)||projected&&matchesOutline(projected,box))ids.push(element.id);
  }

@@ -38,7 +38,7 @@ export function viewSnapTargets(floor,view,excludedIds=[],options={}){
  for(const e of floor.construction||[]){
   if(excluded.has(e.id))continue;
   const projected=guidePoints(e).map(p=>({...projectView({...p,z:floor.elevation},view),id:e.id,role:p.role||'Опорная точка'}));points.push(...projected);
-  if(e.type==='line'&&projected.length>=2&&Math.hypot(projected[0].x-projected.at(-1).x,projected[0].y-projected.at(-1).y)>1e-7)segments.push({a:projected[0],b:projected.at(-1),id:e.id});
+  if(e.type==='line'&&projected.length>=2&&Math.hypot(projected[0].x-projected.at(-1).x,projected[0].y-projected.at(-1).y)>1e-7)segments.push({a:projected[0],b:projected.at(-1),id:e.id,style:e.style});
  }
  return {points,lines,segments,edges};
 }

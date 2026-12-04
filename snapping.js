@@ -41,6 +41,7 @@ export function snapTargets(floor,excludedId,axes=true,options={}){
 }
 
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
+const lineParameter=(t,segment)=>segment.style==='infinite'?t:Math.max(0,Math.min(1,t));
 
 export function nearestIntersection(point,targets,tolerance,{axes=true,onlyAxis}={}){
  if(!targets.segments?.length&&!targets.edges?.length&&(!axes||!targets.lines?.length))return null;
@@ -55,7 +56,7 @@ export function nearestIntersection(point,targets,tolerance,{axes=true,onlyAxis}
  for(const segment of segments){
   const {a,b}=segment,direction=sub(b,a),square=dot(direction,direction);
   if(square<1e-16)continue;
-  const offset=sub(point,a),t=Math.max(0,Math.min(1,dot(offset,direction)/square));
+  const offset=sub(point,a),t=lineParameter(dot(offset,direction)/square,segment);
   const gap=sub(offset,mul(direction,t));
   if(dot(gap,gap)<=limit)nearby.push({segment,direction,square});
  }
@@ -67,7 +68,7 @@ export function nearestIntersection(point,targets,tolerance,{axes=true,onlyAxis}
   const determinant=cross(u,v);
   if(determinant*determinant<=1e-20*uSquare*vSquare)continue;
   const offset=sub(second.a,first.a),t=cross(offset,v)/determinant,s=cross(offset,u)/determinant;
-  if(Math.min(t,s)<-1e-9||Math.max(t,s)>1+1e-9)continue;
+  if(Math.abs(t-lineParameter(t,first))>1e-9||Math.abs(s-lineParameter(s,second))>1e-9)continue;
   const intersection=add(first.a,mul(u,t)),gap=sub(point,intersection),square=dot(gap,gap);
   if(onlyAxis&&Math.abs(gap[onlyAxis==='x'?'y':'x'])>1e-7)continue;
   if(square<=bestSquare){
@@ -127,7 +128,8 @@ export function snapPoint(point,targets,tolerance,{alignment=true,axes=true}={})
  if(best)return {...best,guides:alignment?[{a:best.point,b:point,component:'x'},{a:best.point,b:point,component:'y'}]:[]};
  for(const segment of targets.segments||[]){
   const vector=sub(segment.b,segment.a),square=dot(vector,vector);
-  const t=Math.max(0,Math.min(1,dot(sub(point,segment.a),vector)/square));
+  if(square<1e-16)continue;
+  const t=lineParameter(dot(sub(point,segment.a),vector)/square,segment);
   const projected=add(segment.a,mul(vector,t)),distance=length(sub(point,projected));
   if(distance<=tolerance&&(!best||distance<best.distance))best={
    point:projected,distance,marker:{...projected,role:'Вспомогательная линия'},label:'Вспомогательная линия',

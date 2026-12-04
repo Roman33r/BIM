@@ -11,7 +11,7 @@ import {capHoles,isRingFastener,isFastener} from './hardware.js';
 import {renderHoleXray} from './hole-display.js';
 import {componentHoles,pointInside} from './assembly.js';
 import {boardMountPoints} from './board-mounts.js';
-import {guidePoints,guideDash} from './construction-guides.js';
+import {guidePoints,guideDash,clipInfiniteLine} from './construction-guides.js';
 
 export const VIEW_PRESETS={top:{name:'Сверху',direction:[0,1,0],up:[0,0,-1]},bottom:{name:'Снизу',direction:[0,-1,0],up:[0,0,1]},front:{name:'Спереди',direction:[0,0,1],up:[0,1,0]},back:{name:'Сзади',direction:[0,0,-1],up:[0,1,0]},left:{name:'Слева',direction:[-1,0,0],up:[0,1,0]},right:{name:'Справа',direction:[1,0,0],up:[0,1,0]}};
 export function projectView(p,view){
@@ -90,7 +90,10 @@ export function projectedElements(floor,view){
  }).sort((a,b)=>b.depth-a.depth);
 }
 export function orthographicBounds(floors,view){
- const points=floors.flatMap(f=>projectedElements(f,view).flatMap(e=>e.parts.flat()));
+ const points=floors.flatMap(f=>[
+  ...projectedElements(f,view).flatMap(e=>e.parts.flat()),
+  ...visibleFloor(f).construction.flatMap(guide=>guidePoints(guide).map(p=>projectView({...p,z:f.elevation},view)))
+ ]);
  if(!points.length)return {x:-2,y:-2,w:4,h:4};
  const xs=points.map(p=>p.x),ys=points.map(p=>p.y),x=Math.min(...xs)-.4,y=Math.min(...ys)-.4;
  return {x,y,w:Math.max(1,Math.max(...xs)-x+.4),h:Math.max(1,Math.max(...ys)-y+.4)};
@@ -109,7 +112,11 @@ export function renderOrthographic(floors,view,{selectedIds=new Set(),unit=.02,d
  }
  for(const floor of floors)for(const guide of floor.construction||[]){
   const points=guidePoints(guide).map(p=>projectView({...p,z:floor.elevation},view));if(!points.length)continue;
-  svg+=`<g class="projection-guide" pointer-events="none" fill="none" stroke="#bb7c31" stroke-width="1.2" vector-effect="non-scaling-stroke">${guide.type==='point'||Math.hypot(points[0].x-points.at(-1).x,points[0].y-points.at(-1).y)<1e-8?`<circle cx="${points[0].x}" cy="${points[0].y}" r="${3*unit}"/>`:`<polyline points="${points.map(p=>`${p.x},${p.y}`).join(' ')}" stroke-dasharray="${guideDash(guide.style)}"/>`}</g>`;
+  const first=points[0],last=points.at(-1),collapsed=Math.hypot(first.x-last.x,first.y-last.y)<1e-8;
+  const stroke=guide.style==='infinite'&&!collapsed?clipInfiniteLine(first,last,bounds):points;
+  if(!stroke.length)continue;
+  const graphic=collapsed?`<circle cx="${first.x}" cy="${first.y}" r="${3*unit}"/>`:`<polyline points="${stroke.map(p=>`${p.x},${p.y}`).join(' ')}" stroke-dasharray="${guideDash(guide.style)}" vector-effect="non-scaling-stroke"/>`;
+  svg+=`<g class="projection-guide" pointer-events="none" fill="none" stroke="#bb7c31" stroke-width="1.2">${graphic}</g>`;
  }
  if(axes)for(const floor of floors)for(const {element:e,parts} of projectedElements(floor,view)){
   if(e.showAxes===false||axisTypes?.[e.kind]===false||!parts.length)continue;
@@ -139,5 +146,5 @@ export function selectOrthographic(floor,view,rect){
 }
 export function exportOrthographic(floors,view,options={}){
  const bounds=orthographicBounds(floors,view);
- return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${Math.round(1200*bounds.h/bounds.w)}" viewBox="${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}"><title>${VIEW_PRESETS[view].name}</title>${renderOrthographic(floors,view,{...options,grid:false,selectedIds:new Set(),feedback:{},axes:false})}</svg>`;
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${Math.round(1200*bounds.h/bounds.w)}" viewBox="${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}"><title>${VIEW_PRESETS[view].name}</title>${renderOrthographic(floors,view,{...options,bounds,grid:false,selectedIds:new Set(),feedback:{},axes:false})}</svg>`;
 }

@@ -108,12 +108,18 @@ function zoom(factor,center){
  camera.w=next;camera.h*=scale;renderPlanView();
 }
 function pixelUnit(){return 1/($('plan-svg').getScreenCTM()?.a||50);}
+function visiblePlanBounds(){
+ const svg=$('plan-svg'),matrix=svg.getScreenCTM(),rect=svg.getBoundingClientRect();
+ if(!matrix?.a||!matrix.d||!rect.width||!rect.height)return camera;
+ return {x:(rect.left-matrix.e)/matrix.a,y:(rect.top-matrix.f)/matrix.d,w:rect.width/matrix.a,h:rect.height/matrix.d};
+}
 function renderPlanView(){
  updateViewBox();
+ const bounds=visiblePlanBounds();
  if(planDirection!=='top'){
   $('draw-length-form').hidden=true;$('measure-result').hidden=true;
   const unit=pixelUnit();
-  $('plan-svg').innerHTML=renderOrthographic([...otherFloors(),floor()],planDirection,{selectedIds,unit,dark:preferences.dark,grid:preferences.grid,gridStep:preferences.gridStep,holeXray:preferences.holeXray,textures:preferences.textures,feedback:editorFeedback,bounds:camera,axes:preferences.axes,axisTypes:preferences.axisTypes})+(planDirection==='bottom'&&tool==='select'&&selectedIds.size>1?groupRotationOverlay(floor(),selectedIds,unit,true):'');
+  $('plan-svg').innerHTML=renderOrthographic([...otherFloors(),floor()],planDirection,{selectedIds,unit,dark:preferences.dark,grid:preferences.grid,gridStep:preferences.gridStep,holeXray:preferences.holeXray,textures:preferences.textures,feedback:editorFeedback,bounds,axes:preferences.axes,axisTypes:preferences.axisTypes})+(planDirection==='bottom'&&tool==='select'&&selectedIds.size>1?groupRotationOverlay(floor(),selectedIds,unit,true):'');
   return;
  }
  const start=drawingStart();
@@ -134,7 +140,7 @@ function renderPlanView(){
   ?{a:draft[0],b:draft[1],offset:Math.max(-100,Math.min(100,linearDimensionOffset(draft[0],draft[1],hover||draft[1])))}:null;
  renderMeasurement(measurement);
  renderDrawingInput(start,drawMeasurement);
- $('plan-svg').innerHTML=renderPlan(floor(),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds:camera,referenceFloors:otherFloors(),draft:['angle','measure'].includes(tool)||dimensionDraft?[]:points,angleDraft:tool==='angle'?points:null,structurePreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
+ $('plan-svg').innerHTML=renderPlan(floor(),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds,referenceFloors:otherFloors(),draft:['angle','measure'].includes(tool)||dimensionDraft?[]:points,infiniteDraft:tool==='construction'&&constructionType==='infinite',angleDraft:tool==='angle'?points:null,structurePreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
 }
 function drawingStart(){
  if(!draft.length)return null;
@@ -333,10 +339,10 @@ function renderInspector(){
  <section class="property-section" ${inspectorTab==='geometry'?'':'hidden'}>`;
  if(e.kind==='wall')body+=propertyInput('thickness','Толщина',Math.round(e.thickness*1000),{min:50,max:1500})+propertyInput('height','Высота',Math.round(e.height*1000),{min:1000,max:15000})+propertyInput('length','Длина',Math.round(wallLength(e)*1000),{min:200,max:100000});
  else if(e.kind==='guide'){
-  if(e.type==='line')body+=propertyInput('length','Длина линии',Math.round(wallLength(e)*1000),{min:10,max:3000000,step:1})
+  if(e.type==='line')body+=propertyInput('length',e.style==='infinite'?'Расстояние между точками':'Длина линии',Math.round(wallLength(e)*1000),{min:10,max:3000000,step:1})
    +`<div class="property-row"><label for="property-style">Тип линии</label><select id="property-style" data-property="style">${Object.entries(GUIDE_STYLES).map(([key,label])=>`<option value="${key}" ${e.style===key?'selected':''}>${label}</option>`).join('')}</select></div>`
    +propertyInput('divisions','Число отрезков',e.divisions,{min:1,max:100,step:1,unit:'шт.'})
-   +'<p class="property-note">Точки деления служат привязками. Например, 4 отрезка дают 3 внутренние точки.</p>';
+   +`<p class="property-note">${e.style==='infinite'?'Две опорные точки задают направление. Точки деления добавляются между ними.':'Точки деления служат привязками. Например, 4 отрезка дают 3 внутренние точки.'}</p>`;
   else body+='<p class="property-note">Опорная точка участвует в привязке и выравнивании. Задайте её координаты во вкладке «Положение».</p>';
  }
  else if(isStructure(e))body+=structureProperties(e);
@@ -441,6 +447,7 @@ function updateToolHint(){
  if(tool==='angle')hint=['Укажите вершину угла','Укажите точку на первом луче','Укажите точку на втором луче'][draft.length];
  if(tool==='dimension')hint=['Размер · 1/3 · Укажите первую точку','Размер · 2/3 · Укажите вторую точку или введите длину','Размер · 3/3 · Задайте высоту размерной линии третьим щелчком'][draft.length];
  if(tool==='construction')hint=constructionType==='point'?'Укажите опорную точку для привязки':draft.length?'Укажите конец вспомогательной линии':'Укажите начало вспомогательной линии · Shift — ортогонально';
+ if(tool==='construction'&&constructionType==='infinite')hint=draft.length?'Укажите вторую точку прямой · Shift — ортогонально':'Укажите первую точку бесконечной прямой';
  if(tool==='pile-area')hint=`Сваи по области · Зажмите левую кнопку и задайте прямоугольник · Шаг ${fmt(pileSpacing*1000)} мм`;
  if(tool==='measure')hint=draft.length?'Линейка · Укажите вторую точку · Shift выравнивает замер'
   :measuredLine?.floorId===floorId?'Линейка · Щёлкните для нового замера · Esc закрывает замер':'Линейка · Укажите первую точку · Esc закрывает замер';
@@ -520,6 +527,7 @@ function choosePoint(p,event){
   const e=constructionType==='point'
    ?{id:uid('ТЧ'),kind:'guide',type:'point',name:'Опорная точка',x:p.x,y:p.y}
    :{id:uid('ВЛ'),kind:'guide',type:'line',name:'Вспомогательная линия',a:start,b:p,style:constructionType,divisions:1};
+  if(e.style==='infinite')e.name=GUIDE_STYLES.infinite;
   mutate(()=>{floor().construction.push(e);setSelection([e.id]);},e.name+' добавлена');return;
  }
  if(tool==='measure'){
@@ -1159,7 +1167,12 @@ surface.addEventListener('pointerdown',event=>{
  }else marquee={pointerStart:pointerPosition(event),worldStart:p,extend,id,active:false};
 });
 surface.addEventListener('pointermove',event=>{
- if(pan){const matrix=$('plan-svg').getScreenCTM();camera.x=pan.camera.x-(event.clientX-pan.x)/matrix.a;camera.y=pan.camera.y-(event.clientY-pan.y)/matrix.d;updateViewBox();return;}
+ if(pan){
+  const matrix=$('plan-svg').getScreenCTM();camera.x=pan.camera.x-(event.clientX-pan.x)/matrix.a;camera.y=pan.camera.y-(event.clientY-pan.y)/matrix.d;
+  if((tool==='construction'&&constructionType==='infinite'&&draft.length)||[floor(),...otherFloors()].some(level=>level.construction?.some(guide=>guide.style==='infinite')))renderPlanView();
+  else updateViewBox();
+  return;
+ }
  const p=worldPoint(event);
  if(pileArea){updatePileArea(snapped(p,event));return;}
  if(marquee){

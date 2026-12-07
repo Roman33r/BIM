@@ -4,7 +4,7 @@ import {angleValue} from '../annotations.js';
 import {translateElement} from '../elements.js';
 import {createEmptyProject,validateProject} from '../model.js';
 import {planBounds,renderPlan,exportSVG} from '../plan.js';
-import {snapWallPoint,snapWallTranslation} from '../snapping.js';
+import {alignWallDraft,snapWallPoint,snapWallTranslation} from '../snapping.js';
 import {elementFrame,resizeElement,rotateElement,rotatePoint} from '../transforms.js';
 import {hiddenWallEnds,wallCornerJoins,wallSegmentCorners} from '../wall-overlaps.js';
 import {footprintsOverlap} from '../assembly.js';
@@ -20,6 +20,36 @@ test('drawing a wall near the side of another wall snaps to its centerline or it
  assert.equal(snapWallPoint({x:4.025,y:.13},[existing],.07,{lock:{axis:'y',value:.13}}),null);
  existing.openings.push({position:2,width:1});
  assert.equal(snapWallPoint({x:2,y:.13},[existing],.07),null);
+});
+
+test('new walls square up from a connected endpoint without moving the endpoint',()=>{
+ const existing=wall('existing',[0,0],[4,2],.3),point={x:2.9,y:4.7};
+ const result=alignWallDraft(existing.b,{point},[existing],.1);
+ assert.equal(result.label,'90°');
+ near((result.point.x-4)*4+(result.point.y-2)*2,0);
+ assert.deepEqual(existing.b,{x:4,y:2});
+ const diagonal={point:{x:6,y:5}};
+ assert.equal(alignWallDraft(existing.b,diagonal,[existing],.1),diagonal);
+ const free=alignWallDraft({x:1,y:2},{point:{x:3.8,y:2.12}},[],.1);
+ assert.deepEqual(free.point,{x:3.8,y:2});
+});
+
+test('drawing toward a wall squares a nearby T-junction and preserves exact corner snaps',()=>{
+ const existing=wall('existing',[0,0],[4,0],.3),start={x:2,y:3};
+ const face=snapWallPoint({x:2.06,y:.12},[existing],.08);
+ assert.deepEqual(alignWallDraft(start,face,[existing],.08).point,{x:2,y:0});
+ const end=snapWallPoint({x:4.04,y:.12},[existing],.08);
+ assert.equal(alignWallDraft(start,end,[existing],.08),end);
+});
+
+test('the wall preview shows the same joined corner as the committed wall',()=>{
+ const floor=createEmptyProject().floors[0];
+ floor.walls.push(wall('existing',[0,0],[4,0],.3));
+ const draft=wall('',[4,0],[4,3],.3);
+ const preview=renderPlan(floor,{wallPreview:draft}).content;
+ assert.match(preview,/class="wall-preview" pointer-events="none"><polygon points="-0.15,-0.15 3,-0.15 3,0.15 0.15,0.15"/);
+ assert.match(preview,/<polygon points="0,-0.15 4.15,-0.15 3.85,0.15 0,0.15"/);
+ assert.equal(floor.walls.length,1);
 });
 
 test('a corner covers its outer quadrant and shares an edge without changing either wall axis',()=>{

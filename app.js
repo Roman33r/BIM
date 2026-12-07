@@ -5,7 +5,7 @@ import {findElement,listElements,elementPosition,translateElement,translateSelec
 import {loadProjects,saveProjects,CATALOG_KEY,LEGACY_KEY} from './project-store.js';
 import {elementFrame,elementAngle,elementAnchors,transformHandles,resizeElement,rotateElement,setElementAngle,normalAngle,length,sub,isSimplePolygon,groupRotation,rotateSelection} from './transforms.js';
 import {groupRotationOverlay} from './editor-overlay.js';
-import {snapTargets,snapPoint,snapTranslation,snapWallPoint,snapWallTranslation,INTERSECTION_ROLE} from './snapping.js';
+import {snapTargets,snapPoint,snapTranslation,snapWallPoint,alignWallDraft,snapWallTranslation,INTERSECTION_ROLE} from './snapping.js';
 import {AXIS_TYPES,extendSelection,selectInPlan,selectionBounds,showSelectionBox} from './selection.js';
 import {angleLabel,angleRadius,angleValue,linearDimensionOffset} from './annotations.js';
 import {materialNames} from './materials.js';
@@ -127,6 +127,7 @@ function renderPlanView(){
  if(start&&!numericDirection)numericDirection={x:start.x+1,y:start.y};
  const effectiveHover=start&&drawLengthValue()!==null?endpointAtLength(start,hover||numericDirection,drawLengthValue()):hover;
  const points=draft.length?[...draft,...(effectiveHover?[effectiveHover]:[])]:[];
+ const wallPreview=tool==='wall'&&points.length===2&&length(sub(points[1],points[0]))>=.2?drawnWall('',...points):null;
  let structurePreview;
  if(tool==='structure'&&effectiveHover){
   const shape=STRUCTURE_TYPES[structureType].shape;
@@ -141,7 +142,7 @@ function renderPlanView(){
   ?{a:draft[0],b:draft[1],offset:Math.max(-100,Math.min(100,linearDimensionOffset(draft[0],draft[1],hover||draft[1])))}:null;
  renderMeasurement(measurement);
  renderDrawingInput(start,drawMeasurement);
- $('plan-svg').innerHTML=renderPlan(floor(),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds,referenceFloors:otherFloors(),draft:['angle','measure'].includes(tool)||dimensionDraft?[]:points,infiniteDraft:tool==='construction'&&constructionType==='infinite',angleDraft:tool==='angle'?points:null,structurePreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
+ $('plan-svg').innerHTML=renderPlan(floor(),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds,referenceFloors:otherFloors(),draft:['angle','measure'].includes(tool)||dimensionDraft||wallPreview?[]:points,infiniteDraft:tool==='construction'&&constructionType==='infinite',angleDraft:tool==='angle'?points:null,wallPreview,structurePreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
 }
 function drawingStart(){
  if(!draft.length)return null;
@@ -447,7 +448,7 @@ function updateProperty(input){
 }
 async function ensureScene(){if(scene){refreshScene();scene.resize();return;}if(scenePromise)return scenePromise;scenePromise=(async()=>{try{const {createScene}=await import('./scene.js');scene=createScene($('model-container'),select,{start:beginElementDrag,move:previewElementDrag,end:finishElementDrag,cancel:cancelElementDrag,selectMany,context:showEditorMenu,vertical:()=>verticalMode,orientation:value=>{sceneDirection=value;sceneCube?.setView(value);},pose:value=>{sceneDirection=value.preset;sceneCube?.setView(value.preset,value);}});scene.setPreset(sceneDirection);refreshScene();scene.resize();}catch(error){$('model-container').innerHTML='<div class="model-error"><i data-icon="cube"></i>Не удалось запустить 3D.<br>Проверьте поддержку WebGL в браузере.<br>План и редактирование остаются доступны.</div>';hydrateIcons($('model-container'));console.error('3D initialization failed',error);}})();return scenePromise;}
 function setView(next){scene?.clearMovement();view=next;$('viewports').dataset.mode=next;$$('[data-view]').forEach(button=>{button.classList.toggle('active',button.dataset.view===next);button.setAttribute('aria-pressed',String(button.dataset.view===next));});if(next!=='plan')ensureScene();if(tool!=='select'&&next==='3d')setTool('select');}
-const hints={select:'Ctrl + щелчок — добавить к выделению · Правая кнопка — меню',wall:'Укажите начало и конец стены · Shift — ортогонально · Esc — завершить',doorway:'Укажите место на стене и задайте размеры проёма',door:'Нажмите на пустой дверной проём',window:'Нажмите на стену, чтобы разместить окно',slab:'Задайте вершины контура · Enter — создать · Esc — отменить',dimension:'Укажите две точки, затем высоту размерной линии',room:'Задайте два противоположных угла помещения'};
+const hints={select:'Ctrl + щелчок — добавить к выделению · Правая кнопка — меню',wall:'Укажите начало и конец стены · Alt — свободное построение',doorway:'Укажите место на стене и задайте размеры проёма',door:'Нажмите на пустой дверной проём',window:'Нажмите на стену, чтобы разместить окно',slab:'Задайте вершины контура · Enter — создать · Esc — отменить',dimension:'Укажите две точки, затем высоту размерной линии',room:'Задайте два противоположных угла помещения'};
 function updateToolHint(){
  let hint=hints[tool];
  if(tool==='select'&&planDirection!=='top')hint=VIEW_PRESETS[planDirection].name+' · Перемещайте детали в плоскости вида · Page Up / Down — высота';
@@ -491,8 +492,13 @@ function snapped(point,event){let p={x:point.x,y:point.y};editorFeedback={};
   if(preferences.snap){
    const level=floor(),tolerance=pixelUnit()*8,options={alignment:preferences.guides,axes:preferences.axes};
    const walls=tool==='wall'?level.walls.filter(wall=>isElementShown(level,wall)):[];
-   const wallSnap=walls.length?snapWallPoint(p,walls,tolerance,{...options,lock}):null;
-   const result=wallSnap||snapPoint(p,snapTargets(level,null,preferences.axes,sceneOptions()),tolerance,options);
+   const wallCursor=lock?{...p,[lock.axis]:lock.value}:p;
+   const wallSnap=walls.length?snapWallPoint(wallCursor,walls,tolerance,{...options,lock}):null;
+   let result=wallSnap||snapPoint(p,snapTargets(level,null,preferences.axes,sceneOptions()),tolerance,options);
+   if(tool==='wall'&&draft.length&&!lock){
+    if(!result.label&&preferences.gridSnap)result={...result,point:snapToGrid(p,preferences.gridStep)};
+    result=alignWallDraft(draft[0],result,walls,tolerance,options.alignment);
+   }
    editorFeedback=result;if(result.label)p=result.point;
   }
   if(!editorFeedback.label&&preferences.gridSnap)p=snapToGrid(p,preferences.gridStep);
@@ -508,6 +514,9 @@ function changeDoor(id,installed){
  if(!item?.host||item.element.kind!==(installed?'doorway':'door'))return;
  mutate(()=>{setOpeningDoor(item.element,installed);setSelection([id]);},
   installed?'Дверь вставлена в проём':'Дверь вынута, проём сохранён');
+}
+function drawnWall(id,a,b){
+ return {id,kind:'wall',name:'Новая стена',a,b,thickness:.3,height:floor().height,material:'Кирпич',loadBearing:false,openings:[]};
 }
 function addDoorway(wall,distance){
  const maxWidth=Math.min(10000,Math.floor((wallLength(wall)-.16)*1000+1e-7));
@@ -610,7 +619,7 @@ function choosePoint(p,event){
   mutate(()=>{const id=uid('РЗ');floor().dimensions.push({id,kind:'dimension',name:'Размер',a,b,offset});setSelection([id]);},'Размер добавлен');
   return;
  }
- if(tool==='wall'||tool==='room'){draft.push(p);if(draft.length===2){const [a,b]=draft;draft=[];hover=null;if(Math.hypot(a.x-b.x,a.y-b.y)<.2){toast('Минимальная длина — 200 мм.');renderPlanView();return;}mutate(()=>{const id=uid(tool==='wall'?'СТ':'ПМ');if(tool==='wall'){const e={id,kind:'wall',name:'Новая стена',a,b,thickness:.3,height:floor().height,material:'Кирпич',loadBearing:false,openings:[]};if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().walls.push(e);}else floor().rooms.push({id,kind:'room',name:'Помещение '+(floor().rooms.length+1),x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(b.x-a.x),h:Math.abs(b.y-a.y)});setSelection([id]);},tool==='wall'?'Стена добавлена':'Помещение добавлено');}else renderPlanView();
+ if(tool==='wall'||tool==='room'){draft.push(p);if(draft.length===2){const [a,b]=draft;draft=[];hover=null;editorFeedback={};if(Math.hypot(a.x-b.x,a.y-b.y)<.2){toast('Минимальная длина — 200 мм.');renderPlanView();return;}mutate(()=>{const id=uid(tool==='wall'?'СТ':'ПМ');if(tool==='wall'){const e=drawnWall(id,a,b);if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().walls.push(e);}else floor().rooms.push({id,kind:'room',name:'Помещение '+(floor().rooms.length+1),x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(b.x-a.x),h:Math.abs(b.y-a.y)});setSelection([id]);},tool==='wall'?'Стена добавлена':'Помещение добавлено');}else{editorFeedback={};renderPlanView();}
  }else if(tool==='slab'){if(event.detail>1)return;draft.push(p);renderPlanView();
  }else if(tool==='doorway'||tool==='window'){
   const target=findElement(floor(),event.target.closest('[data-element]')?.dataset.element);

@@ -149,7 +149,7 @@ function floorReference(floor,color){
  for(const contour of floorTiltProjections(floor).values())outlines+=close(contour);
  return `<g class="reference-floor" data-reference-floor="${esc(floor.id)}" pointer-events="none" stroke="${color}" fill="none" stroke-width=".026" stroke-dasharray=".08 .07" opacity=".65">${outlines}</g>`;
 }
-export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,holeXray=false,draft=[],infiniteDraft=false,angleDraft,dimensionDraft,structurePreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
+export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,holeXray=false,draft=[],infiniteDraft=false,angleDraft,dimensionDraft,wallPreview,structurePreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
  const colors=dark?{'--plan-text':'#dce5f2','--plan-dimension':'#778799','--wall-fill':'#737d8d','--wall-line':'#9ca9bc','--furniture-stroke':'#8794a6','--furniture-fill':'#2b3441','--plant-fill':'#394b40','--plant-stroke':'#758f7c'}:{'--plan-text':'#313b48','--plan-dimension':'#9ba3ae','--wall-fill':'#7f848c','--wall-line':'#525b67','--furniture-stroke':'#939b9f','--furniture-fill':'#fafbf9','--plant-fill':'#f0f5ee','--plant-stroke':'#a0b19c'};
  if(!textures){
   colors['--furniture-fill']='#fff';colors['--plant-fill']='#fff';
@@ -173,11 +173,14 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
  for(const e of structures)if(isPileCap(e))content+=structurePlan(e,selectedIds.has(e.id),surfaceFill(e.material),dark);
  for(const room of floor.rooms){const transform=`transform="translate(${room.x} ${room.y}) rotate(${room.rotation||0})"`;if(textures&&room.name==='Санузел')content+=rect(0,0,room.w,room.h,`${transform} fill="url(#tiles)" pointer-events="none"`);if(selectedIds.has(room.id))content+=rect(0,0,room.w,room.h,`${transform} fill="#2164ff0b" stroke="#2164ff" stroke-width=".025" stroke-dasharray=".1 .06" pointer-events="none"`);}
  content+=furniturePlan(floor.furniture,selectedIds);
- const joins=wallCornerJoins(floor.walls),hidden=hiddenWallEnds(floor.walls,joins),hiddenByWall=new Map();
+ const walls=wallPreview?[...floor.walls,wallPreview]:floor.walls;
+ const joins=wallCornerJoins(walls),hidden=hiddenWallEnds(floor.walls,joins),hiddenByWall=new Map();
  for(const end of hidden)hiddenByWall.set(end.id,[...(hiddenByWall.get(end.id)||[]),...end.strokes]);
- for(const [index,wall] of floor.walls.entries()){
+ for(const [index,wall] of walls.entries()){
+  const preview=wall===wallPreview;
   const l=wallLength(wall),angle=Math.atan2(wall.b.y-wall.a.y,wall.b.x-wall.a.x)*180/Math.PI,selected=selectedIds.has(wall.id);
-  content+=`<g transform="translate(${wall.a.x} ${wall.a.y}) rotate(${angle})" data-element="${esc(wall.id)}" class="movable-element">`;
+  const attrs=preview?'class="wall-preview" pointer-events="none"':`data-element="${esc(wall.id)}" class="movable-element"`;
+  content+=`<g transform="translate(${wall.a.x} ${wall.a.y}) rotate(${angle})" ${attrs}>`;
 
   const segments=wallSegments(wall),fill=surfaceFill(wall.material),join=joins.get(wall.id),f=elementFrame(wall);
   const shapes=(attrs,outline=false)=>segments.map(([start,end])=>{
@@ -188,9 +191,9 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
     +(start===0&&join.start!==undefined?'':trace([corners[3],corners[0]],attrs))
     +(end===l&&join.end!==undefined?'':trace(corners.slice(1,3),attrs));
   }).join('');
-  content+=shapes(`fill="${fill}"`);
+  content+=shapes(preview?'fill="#2164ff" fill-opacity=".26"':`fill="${fill}"`);
   if(selected)content+=shapes('fill="#2164ff" fill-opacity=".22" pointer-events="none"');
-  const stroke=`fill="none" stroke="${selected?'#2164ff':'var(--wall-line)'}" stroke-width="${selected?.035:.018}"`;
+  const stroke=`fill="none" stroke="${selected||preview?'#2164ff':'var(--wall-line)'}" stroke-width="${selected||preview?.035:.018}"`;
   const covered=hiddenByWall.get(wall.id);
   if(covered){
    const local=p=>({x:dot(sub(p,wall.a),f.u),y:dot(sub(p,wall.a),f.v)}),mask=`wall-end-${index}`,pad=Math.max(.1,Math.abs(join?.start||0)+.03,Math.abs(join?.end||0)+.03);

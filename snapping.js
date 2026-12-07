@@ -60,17 +60,42 @@ export function snapWallPoint(point,walls,tolerance,{alignment=true,lock}={}){
   for(const [location,distanceAlong] of [[wall.a,Math.abs(along)],[wall.b,Math.abs(along-size)]]){
    if(distanceAlong>tolerance||!usable(location))continue;
    const distance=length(sub(point,location));
-   if(!endpoint||distance<endpoint.distance)endpoint={point:location,distance,label:'Конец оси стены'};
+   if(!endpoint||distance<endpoint.distance)endpoint={point:location,distance,label:'Конец оси стены',wall};
   }
   if(along<=0||along>=size||!wallSegments(wall).some(([start,end])=>along>=start&&along<=end))continue;
   const location=add(wall.a,mul(unit,along));
-  if(usable(location)&&(!best||across<best.distance))best={point:location,distance:across,label:'Ось стены'};
+  if(usable(location)&&(!best||across<best.distance))best={point:location,distance:across,label:'Ось стены',wall};
  }
  const result=endpoint||best;
  if(!result)return null;
  const target={...result.point};
  return {...result,point:target,marker:{...target,role:result.label},
   guides:alignment?['x','y'].map(component=>({a:target,b:point,component})):[]};
+}
+
+export function alignWallDraft(start,snap,walls,tolerance,alignment=true){
+ const end=snap.point,delta=sub(end,start);
+ const feedback=(point,label)=>({...snap,point,label,marker:{...point,role:label},
+  guides:alignment?[{a:start,b:point,axis:true}]:[]});
+ if(snap.wall){
+  if(snap.label==='Конец оси стены')return snap;
+  const {a,b}=snap.wall,vector=sub(b,a),axis=mul(vector,1/length(vector));
+  const along=dot(sub(start,a),axis),perpendicular=add(a,mul(axis,along));
+  // Keep the connection under the pointer and on the solid part of the wall.
+  if(length(sub(perpendicular,end))<=tolerance&&Math.abs(dot(delta,axis))<=Math.abs(cross(delta,axis))*.1763
+   &&wallSegments(snap.wall).some(([low,high])=>along>=low&&along<=high))return feedback(perpendicular,'90°');
+  return snap;
+ }
+ if(snap.marker)return snap;
+ const originSnap=snapWallPoint(start,walls,1e-7,{alignment:false});
+ const originWall=originSnap?.distance<1e-7?originSnap.wall:null;
+ const reference=originWall?elementFrame(originWall).u:{x:1,y:0};
+ const crossAxis={x:-reference.y,y:reference.x};
+ const along=dot(delta,reference),across=dot(delta,crossAxis);
+ // Capture directions within ten degrees; diagonal placement stays available.
+ if(Math.abs(along)<=Math.abs(across)*.1763&&across!==0)return feedback(add(start,mul(crossAxis,across)),originWall?'90°':'Вертикаль');
+ if(Math.abs(across)<=Math.abs(along)*.1763&&along!==0)return feedback(add(start,mul(reference,along)),originWall?'Вдоль оси стены':'Горизонталь');
+ return snap;
 }
 
 export function nearestIntersection(point,targets,tolerance,{axes=true,onlyAxis}={}){

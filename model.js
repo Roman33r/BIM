@@ -85,6 +85,7 @@ export function validateProject(value){
   for(const e of f.structures){
    if(!e||typeof e!=='object'||!Object.hasOwn(STRUCTURE_TYPES,e.type))fail();
    const spec=STRUCTURE_TYPES[e.type];
+   if(e.designReference!==undefined&&!str(e.designReference,160))fail();
    id(e.id);
    if(e.kind!==spec.kind||!str(e.name)||!str(e.material)||!num(e.elevation,-100,isPileCap(e)?130:100)
     ||!num(e.height,isFastener(e)?.0005:isPileCap(e)?.005:.02,isFastener(e)?2:30))fail();

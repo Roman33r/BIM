@@ -27,6 +27,19 @@
 .floor-form select{width:100%;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);padding:9px 10px}
 .floor-form label{margin-top:5px}
 .floor-form .form-error{margin:3px 0 0;color:var(--text);border-left:2px solid #d25454;padding-left:9px}
+.foundation-dialog{width:min(720px,calc(100vw - 32px))}
+.foundation-dialog a{color:var(--blue)}
+#auto-foundation-form>p,#auto-foundation-form>label{margin:0}
+#auto-foundation-form .foundation-check{display:flex;align-items:flex-start;gap:8px;margin:3px 0}
+.foundation-check input{flex:none;width:auto;margin:4px 0 0;accent-color:var(--blue)}
+.foundation-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;min-width:0;margin:6px 0 0;padding:6px 12px 12px;border:1px solid var(--line);border-radius:8px}
+.foundation-fields legend{padding:0 6px;font-weight:600;color:var(--text)}
+.foundation-fields div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.foundation-fields label{line-height:1.35}
+.foundation-result{padding:10px 12px;border-radius:6px;background:var(--panel-soft);border-left:3px solid #32a46c;color:var(--text)}
+.foundation-result[data-state="error"]{border-left-color:#d25454}
+.foundation-reference{overflow-wrap:anywhere}
+@media(max-width:540px){.foundation-fields{grid-template-columns:minmax(0,1fr)}.foundation-dialog{padding:16px}.foundation-dialog .modal-actions{flex-wrap:wrap}}
 .opening-action{width:100%;margin-top:8px;white-space:normal;min-height:36px;height:auto;padding:9px 10px;line-height:1.4}
 .editor-menu{position:fixed;right:auto;width:max-content;min-width:210px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto}
 .editor-menu button:focus-visible{outline-offset:-2px;background:var(--hover)}

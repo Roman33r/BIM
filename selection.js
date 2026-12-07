@@ -4,6 +4,7 @@ import {angleGeometry} from './annotations.js';
 import {FLOOR_COLLECTIONS} from './elements.js';
 import {floorTiltProjections} from './spatial.js';
 import {clipInfiniteLine} from './construction-guides.js';
+import {wallCornerJoins,wallSegmentCorners} from './wall-overlaps.js';
 
 export const AXIS_TYPES = Object.freeze({
  wall:'Стены', doorway:'Дверные проёмы', door:'Двери', window:'Окна', slab:'Перекрытия',
@@ -65,7 +66,11 @@ function matchesOutline(points, box) {
   || points.some((a,i)=>corners.some((c,j)=>segmentsTouch(a,points[(i+1)%points.length],c,corners[(j+1)%4])));
 }
 
-function outline(element, host) {
+function outline(element, host, joints) {
+ if(element.kind==='wall'&&joints.has(element.id)){
+  const frame=elementFrame(element);
+  return wallSegmentCorners(frame,0,frame.w,joints.get(element.id),true);
+ }
  if (element.mode==='angle') {
   const {rays,arc}=angleGeometry(element);
   return [rays[1],rays[0],...arc,rays[2]];
@@ -80,6 +85,7 @@ function outline(element, host) {
 
 export function selectInPlan(floor, box, options={}) {
  const ids=[],projections=floorTiltProjections(floor);
+ const joints=wallCornerJoins(floor.walls.filter(wall=>isElementShown(floor,wall)));
  for (const {element,host} of floorElements(floor)) {
   if(!elementVisible(element,options))continue;
   if(box.crossing&&element.kind==='guide'&&element.style==='infinite'){
@@ -88,7 +94,7 @@ export function selectInPlan(floor, box, options={}) {
    continue;
   }
   const projected=projections.get(element.id);
-  if(matchesOutline(outline(element,host),box)||projected&&matchesOutline(projected,box))ids.push(element.id);
+  if(matchesOutline(outline(element,host,joints),box)||projected&&matchesOutline(projected,box))ids.push(element.id);
  }
  return ids;
 }

@@ -7,7 +7,7 @@ import {verticalRange} from './vertical.js';
 import {editorOverlay} from './editor-overlay.js';
 import {elementFrame,elementFootprint,framePoint,dot,sub} from './transforms.js';
 import {angleGeometry,angleLabel,angleRadius} from './annotations.js';
-import {hiddenWallEnds} from './wall-overlaps.js';
+import {hiddenWallEnds,wallCornerJoins,wallSegmentCorners} from './wall-overlaps.js';
 import {materialPatterns,materialSpec} from './materials.js';
 import {isPileCap,isRoundStructure,pileFootprintDiameter,rimBoardSegments} from './structures.js';
 import {segmentMeasurement} from './measurements.js';
@@ -136,10 +136,11 @@ function pileSelectionOverlay(floor,selectedIds,unit){
 }
 function floorReference(floor,color){
  const close=points=>trace([...points,points[0]]);
+ const joins=wallCornerJoins(floor.walls);
  let outlines=floor.slabs.map(slab=>close(slab.points)).join('')+(floor.structures||[]).map(e=>structureShape(e,'',floor.structures)).join('');
  for(const wall of floor.walls){
   const frame=elementFrame(wall);
-  for(const [start,end] of wallSegments(wall))outlines+=close([[start,0],[end,0],[end,frame.h],[start,frame.h]].map(([x,y])=>framePoint(frame,x,y)));
+  for(const [start,end] of wallSegments(wall))outlines+=close(wallSegmentCorners(frame,start,end,joins.get(wall.id),true));
  }
  for(const element of floor.furniture){
   const f=elementFrame(element);
@@ -172,22 +173,29 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
  for(const e of structures)if(isPileCap(e))content+=structurePlan(e,selectedIds.has(e.id),surfaceFill(e.material),dark);
  for(const room of floor.rooms){const transform=`transform="translate(${room.x} ${room.y}) rotate(${room.rotation||0})"`;if(textures&&room.name==='Санузел')content+=rect(0,0,room.w,room.h,`${transform} fill="url(#tiles)" pointer-events="none"`);if(selectedIds.has(room.id))content+=rect(0,0,room.w,room.h,`${transform} fill="#2164ff0b" stroke="#2164ff" stroke-width=".025" stroke-dasharray=".1 .06" pointer-events="none"`);}
  content+=furniturePlan(floor.furniture,selectedIds);
- const hidden=hiddenWallEnds(floor.walls), hiddenByWall=new Map();
+ const joins=wallCornerJoins(floor.walls),hidden=hiddenWallEnds(floor.walls,joins),hiddenByWall=new Map();
  for(const end of hidden)hiddenByWall.set(end.id,[...(hiddenByWall.get(end.id)||[]),...end.strokes]);
  for(const [index,wall] of floor.walls.entries()){
   const l=wallLength(wall),angle=Math.atan2(wall.b.y-wall.a.y,wall.b.x-wall.a.x)*180/Math.PI,selected=selectedIds.has(wall.id);
   content+=`<g transform="translate(${wall.a.x} ${wall.a.y}) rotate(${angle})" data-element="${esc(wall.id)}" class="movable-element">`;
 
-  const segments=wallSegments(wall),fill=surfaceFill(wall.material);
-  const segmentRects=attrs=>segments.map(([start,end])=>rect(start,-wall.thickness/2,end-start,wall.thickness,attrs)).join('');
-  content+=segmentRects(`fill="${fill}"`);
-  if(selected)content+=segmentRects('fill="#2164ff" fill-opacity=".22" pointer-events="none"');
+  const segments=wallSegments(wall),fill=surfaceFill(wall.material),join=joins.get(wall.id),f=elementFrame(wall);
+  const shapes=(attrs,outline=false)=>segments.map(([start,end])=>{
+   if(!join)return rect(start,-wall.thickness/2,end-start,wall.thickness,attrs);
+   const corners=wallSegmentCorners(f,start,end,join);
+   if(!outline||selected)return `<polygon points="${coords(corners)}" ${attrs}/>`;
+   return trace(corners.slice(0,2),attrs)+trace(corners.slice(2),attrs)
+    +(start===0&&join.start!==undefined?'':trace([corners[3],corners[0]],attrs))
+    +(end===l&&join.end!==undefined?'':trace(corners.slice(1,3),attrs));
+  }).join('');
+  content+=shapes(`fill="${fill}"`);
+  if(selected)content+=shapes('fill="#2164ff" fill-opacity=".22" pointer-events="none"');
   const stroke=`fill="none" stroke="${selected?'#2164ff':'var(--wall-line)'}" stroke-width="${selected?.035:.018}"`;
   const covered=hiddenByWall.get(wall.id);
   if(covered){
-   const f=elementFrame(wall),local=p=>({x:dot(sub(p,wall.a),f.u),y:dot(sub(p,wall.a),f.v)}),mask=`wall-end-${index}`;
-   content+=`<mask id="${mask}" maskUnits="userSpaceOnUse" x="-.1" y="${-wall.thickness}" width="${l+.2}" height="${2*wall.thickness}">${rect(-.1,-wall.thickness,l+.2,2*wall.thickness,'fill="white"')}${covered.map(points=>trace(points.map(local),'stroke="black" stroke-width=".06"')).join('')}</mask><g mask="url(#${mask})">${segmentRects(stroke)}</g>`;
-  }else content+=segmentRects(stroke);
+   const local=p=>({x:dot(sub(p,wall.a),f.u),y:dot(sub(p,wall.a),f.v)}),mask=`wall-end-${index}`,pad=Math.max(.1,Math.abs(join?.start||0)+.03,Math.abs(join?.end||0)+.03);
+   content+=`<mask id="${mask}" maskUnits="userSpaceOnUse" x="${-pad}" y="${-wall.thickness}" width="${l+pad*2}" height="${2*wall.thickness}">${rect(-pad,-wall.thickness,l+pad*2,2*wall.thickness,'fill="white"')}${covered.map(points=>trace(points.map(local),'stroke="black" stroke-width=".06"')).join('')}</mask><g mask="url(#${mask})">${shapes(stroke,true)}</g>`;
+  }else content+=shapes(stroke,true);
   for(const o of wall.openings){
    if(o.hidden)continue;
    const [x]=openingSpan(o),sel=selectedIds.has(o.id),hitHeight=wall.thickness;
@@ -259,7 +267,9 @@ export function planBounds(floor,referenceFloors=[]){
   for(const e of level.construction||[])points.push(...guidePoints(e));
   for(const contour of floorTiltProjections(level).values())points.push(...contour);
   for(const e of level.structures||[])points.push(...(e.type==='rim'?rimBoardSegments(e,level.structures).flatMap(board=>elementFootprint({...e,...board})):elementFootprint(e)));
-  for(const wall of level.walls)points.push(wall.a,wall.b);for(const s of level.slabs)points.push(...s.points);
+  const joins=wallCornerJoins(level.walls);
+  for(const wall of level.walls){const frame=elementFrame(wall);points.push(...wallSegmentCorners(frame,0,frame.w,joins.get(wall.id),true));}
+  for(const s of level.slabs)points.push(...s.points);
   for(const e of level.furniture){const angle=e.rotation*Math.PI/180;for(const [x,y] of [[0,0],[e.w,0],[e.w,e.d],[0,e.d]])points.push({x:e.x+x*Math.cos(angle)-y*Math.sin(angle),y:e.y+x*Math.sin(angle)+y*Math.cos(angle)});}
  }
  for(const r of floor.rooms){const f=elementFrame(r);for(const [x,y] of [[0,0],[f.w,0],[f.w,f.h],[0,f.h]])points.push(framePoint(f,x,y));}

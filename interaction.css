@@ -61,6 +61,9 @@
 .foundation-counts div{padding:6px 10px;border:1px solid var(--line);border-radius:7px}
 .foundation-counts dd{margin:0;font-size:15px;font-weight:600;color:var(--text)}
 .foundation-reference{overflow-wrap:anywhere}
+.group-flag{display:flex;align-items:center;gap:8px}
+.group-flag .toggle:indeterminate{background:var(--blue)}
+.group-flag .toggle:indeterminate:after{transform:translateX(6px);top:7px;height:3px}
 @media(max-width:540px){
  .foundation-dialog .modal-header,.foundation-meta,.foundation-steps,.foundation-scroll,.foundation-actions{padding-inline:12px}
  .foundation-fields{grid-template-columns:minmax(0,1fr)}

@@ -5,7 +5,7 @@ import {findElement,listElements,elementPosition,translateElement,translateSelec
 import {loadProjects,saveProjects,CATALOG_KEY,LEGACY_KEY} from './project-store.js';
 import {elementFrame,elementAngle,elementAnchors,transformHandles,resizeElement,rotateElement,setElementAngle,normalAngle,length,sub,isSimplePolygon,groupRotation,rotateSelection} from './transforms.js';
 import {groupRotationOverlay} from './editor-overlay.js';
-import {snapTargets,snapPoint,snapTranslation,snapWallTranslation,INTERSECTION_ROLE} from './snapping.js';
+import {snapTargets,snapPoint,snapTranslation,snapWallPoint,snapWallTranslation,INTERSECTION_ROLE} from './snapping.js';
 import {AXIS_TYPES,extendSelection,selectInPlan,selectionBounds,showSelectionBox} from './selection.js';
 import {angleLabel,angleRadius,angleValue,linearDimensionOffset} from './annotations.js';
 import {materialNames} from './materials.js';
@@ -288,7 +288,10 @@ function renderGroupInspector(node){
  <div class="rotation-controls"><button type="button" class="button" data-group-turn="-90" aria-label="Повернуть группу на −90°">−90°</button><button type="button" class="button" data-group-turn="90" aria-label="Повернуть группу на +90°">+90°</button></div>
  <p class="property-note">Вокруг общего центра, с сохранением расстояний.</p>`:'<p class="property-note">Чтобы повернуть двери или окна, включите их стены в выделение.</p>'}</section>
  <section class="property-section group-fields"><h2 class="section-heading">Общие параметры</h2><p class="property-note">«Разные» означает разные значения. Изменённое поле применяется ко всем выделенным объектам.</p>
- ${fields.map(f=>`<div class="property-row"><label for="group-${f.key}">${escapeHTML(f.label)}</label>${f.key==='holeCount'?`<select id="group-${f.key}" data-group-property="${f.key}">${f.value===null?'<option value="" selected disabled>Разные</option>':''}${[0,2,4,8].map(n=>`<option value="${n}" ${n===f.value?'selected':''}>${n}</option>`).join('')}</select>`:`<div class="input-unit"><input id="group-${f.key}" aria-label="${escapeHTML(f.label)} группы" type="number" step="any" data-group-property="${f.key}" value="${f.value===null?'':Number(f.value.toFixed(2))}" placeholder="Разные"><span>${f.unit}</span></div>`}</div>`).join('')}
+ ${fields.map(f=>`<div class="property-row"><label for="group-${f.key}">${escapeHTML(f.label)}</label>${f.type==='checkbox'
+  ?`<div class="group-flag">${f.value===null?'<span class="value-muted" id="group-loadBearing-state">Разные</span>':''}<input class="toggle" type="checkbox" id="group-${f.key}" data-group-property="${f.key}" ${f.value===null?'aria-describedby="group-loadBearing-state"':''} ${f.value===true?'checked':''}></div>`
+  :f.key==='holeCount'?`<select id="group-${f.key}" data-group-property="${f.key}">${f.value===null?'<option value="" selected disabled>Разные</option>':''}${[0,2,4,8].map(n=>`<option value="${n}" ${n===f.value?'selected':''}>${n}</option>`).join('')}</select>`
+  :`<div class="input-unit"><input id="group-${f.key}" aria-label="${escapeHTML(f.label)} группы" type="number" step="any" data-group-property="${f.key}" value="${f.value===null?'':Number(f.value.toFixed(2))}" placeholder="Разные"><span>${f.unit}</span></div>`}</div>`).join('')}
  </section><section class="property-section"><h2 class="section-heading">Сдвиг всей группы</h2>${[['dx','X'],['dy','Y'],['dz','Z']].filter(([key])=>key!=='dz'||items.every(i=>canMoveVertical(i.element))).map(([key,label])=>`<div class="property-row"><label for="group-${key}">По ${label}</label><div class="input-unit"><input id="group-${key}" aria-label="Сдвиг группы по ${label}" type="number" step="1" data-group-property="${key}" value="0"><span>мм</span></div></div>`).join('')}<p class="property-note">Сдвиг сохраняет расстояния между объектами. Углы выше задают поворот каждой детали.</p></section>
  <section class="property-section group-actions">
   <button type="button" class="button" id="group-copy"><i data-icon="copy"></i>Дублировать</button>
@@ -305,8 +308,15 @@ function renderGroupInspector(node){
  if(rotationForm)rotationForm.onsubmit=event=>{event.preventDefault();turn($('group-rotation-angle').valueAsNumber);};
  node.querySelectorAll('[data-group-turn]').forEach(button=>button.onclick=()=>turn(Number(button.dataset.groupTurn)));
  node.querySelectorAll('[data-group-property]').forEach(input=>{
-  const apply=()=>{if(!input.isConnected||input.value.trim()==='')return;const key=input.dataset.groupProperty,scale=fields.find(f=>f.key===key)?.scale||1000,value=Number(input.value)/scale;mutate(()=>applyBulkProperty(floor(),selectedIds,key,value),'Свойства выделенных объектов изменены');};
-  input.onchange=apply;input.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();apply();}};
+  const key=input.dataset.groupProperty,field=fields.find(f=>f.key===key),checkbox=field?.type==='checkbox';
+  if(checkbox)input.indeterminate=field.value===null;
+  const apply=()=>{
+   if(!input.isConnected||!checkbox&&input.value.trim()==='')return;
+   const value=checkbox?input.checked:Number(input.value)/(field?.scale||1000);
+   mutate(()=>applyBulkProperty(floor(),selectedIds,key,value),'Свойства выделенных объектов изменены');
+  };
+  input.onchange=apply;
+  if(!checkbox)input.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();apply();}};
  });
  $('group-copy').onclick=copySelected;$('group-delete').onclick=removeSelected;
  if($('group-floor'))$('group-floor').onchange=event=>transferSelection(event.target.value);
@@ -473,11 +483,22 @@ function setTool(next){
 }
 function worldPoint(event){const svg=$('plan-svg'),point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;const world=point.matrixTransform(svg.getScreenCTM().inverse());return {x:world.x,y:world.y};}
 function snapped(point,event){let p={x:point.x,y:point.y};editorFeedback={};
+ const ortho=event.shiftKey&&draft.length&&!(tool==='dimension'&&draft.length===2);
+ const anchor=ortho?(tool==='angle'?draft[0]:draft[draft.length-1]):null;
+ const lock=anchor&&tool==='wall'?{axis:Math.abs(p.x-anchor.x)>Math.abs(p.y-anchor.y)?'y':'x'}:null;
+ if(lock)lock.value=anchor[lock.axis];
  if(!event.altKey){
-  if(preferences.snap){const result=snapPoint(p,snapTargets(floor(),null,preferences.axes,sceneOptions()),pixelUnit()*8,{alignment:preferences.guides,axes:preferences.axes});editorFeedback=result;if(result.label)p=result.point;}
+  if(preferences.snap){
+   const level=floor(),tolerance=pixelUnit()*8,options={alignment:preferences.guides,axes:preferences.axes};
+   const walls=tool==='wall'?level.walls.filter(wall=>isElementShown(level,wall)):[];
+   const wallSnap=walls.length?snapWallPoint(p,walls,tolerance,{...options,lock}):null;
+   const result=wallSnap||snapPoint(p,snapTargets(level,null,preferences.axes,sceneOptions()),tolerance,options);
+   editorFeedback=result;if(result.label)p=result.point;
+  }
   if(!editorFeedback.label&&preferences.gridSnap)p=snapToGrid(p,preferences.gridStep);
  }
- if(event.shiftKey&&draft.length&&!(tool==='dimension'&&draft.length===2)){const start=tool==='angle'?draft[0]:draft[draft.length-1];if(Math.abs(p.x-start.x)>Math.abs(p.y-start.y))p.y=start.y;else p.x=start.x;}
+ if(lock)p[lock.axis]=lock.value;
+ else if(anchor){if(Math.abs(p.x-anchor.x)>Math.abs(p.y-anchor.y))p.y=anchor.y;else p.x=anchor.x;}
  const start=drawingStart();
  if(start){numericDirection={...p};const requested=drawLengthValue();if(requested!==null){p=endpointAtLength(start,p,requested);editorFeedback={};}}
  return p;}
@@ -1070,7 +1091,7 @@ function setupAxisOptions(){
  });
 }
 
-function setupFurnitureLibrary(){const root=document.createElement('div');root.className='library-grid furniture-library';for(const type of ['sofa','table','chair','desk','bed','plant','stairs','cabinet','basin','toilet']){const button=document.createElement('button');button.innerHTML='<i data-icon="cube"></i><strong></strong>';button.querySelector('strong').textContent=FURNITURE_TYPES[type];button.onclick=()=>{mutate(()=>{const e=makeFurniture(type,Math.round((camera.x+camera.w/2)*20)/20,Math.round((camera.y+camera.h/2)*20)/20,uid('МБ'));if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().furniture.push(e);setSelection([e.id]);},'Элемент добавлен. Перетащите его на нужное место.');setTool('select');};root.append(button);}$('library-panel').append(root);}
+function setupFurnitureLibrary(){const root=document.createElement('div');root.className='library-grid furniture-library';for(const type of ['sofa','table','chair','desk','bed','plant','stairs','cabinet','tub','basin','toilet']){const button=document.createElement('button');button.innerHTML='<i data-icon="cube"></i><strong></strong>';button.querySelector('strong').textContent=FURNITURE_TYPES[type];button.onclick=()=>{mutate(()=>{const e=makeFurniture(type,Math.round((camera.x+camera.w/2)*20)/20,Math.round((camera.y+camera.h/2)*20)/20,uid('МБ'));if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().furniture.push(e);setSelection([e.id]);},'Элемент добавлен. Перетащите его на нужное место.');setTool('select');};root.append(button);}$('library-panel').append(root);}
 setupFurnitureLibrary();setupAxisOptions();hydrateIcons();render();fitPlan();
 $$('[data-tool]').forEach(button=>button.addEventListener('click',()=>setTool(button.dataset.tool)));
 $$('[data-structure-category]').forEach(button=>button.onclick=()=>chooseStructure(button.dataset.structureCategory));

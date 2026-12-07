@@ -12,6 +12,21 @@ import {snapTargets} from '../snapping.js';
 import {editorOverlay} from '../editor-overlay.js';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7);
 function fixture(){const project=createEmptyProject(),floor=project.floors[0];for(let i=0;i<3;i++)floor.structures.push(makeStructure('screwPile','pile'+i,[{x:i*1.5,y:0}]));return {project,floor};}
+test('bulk bearing status distinguishes mixed walls and only updates the selected walls',()=>{
+ const project=createDemo(),floor=project.floors[0];
+ const [bearing,ordinary]=[floor.walls.find(w=>w.loadBearing),floor.walls.find(w=>!w.loadBearing)];
+ const ids=[bearing.id,ordinary.id],items=ids.map(id=>findElement(floor,id));
+ const field=list=>commonProperties(list).find(f=>f.key==='loadBearing');
+ assert.equal(field(items).value,null);
+ assert.equal(field([...items,{element:floor.slabs[0]}]),undefined);
+ assert.throws(()=>applyBulkProperty(floor,ids,'loadBearing',0));
+ applyBulkProperty(floor,ids,'loadBearing',true);
+ assert.equal(field(items).value,true);
+ applyBulkProperty(floor,ids,'loadBearing',false);
+ assert.equal(field(items).value,false);
+ assert.equal(floor.walls.filter(w=>w.loadBearing).length,3);
+ validateProject(project);
+});
 test('bulk pile properties distinguish mixed values and update only the edited value',()=>{
  const {project,floor}=fixture(),items=floor.structures.map(element=>({element}));items[1].element.height=3;
  assert.equal(commonProperties(items).find(f=>f.key==='height').value,null);

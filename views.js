@@ -12,6 +12,7 @@ import {renderHoleXray} from './hole-display.js';
 import {componentHoles,pointInside} from './assembly.js';
 import {boardMountPoints} from './board-mounts.js';
 import {guidePoints,guideDash,clipInfiniteLine} from './construction-guides.js';
+import {wallCornerJoins,wallSegmentCorners} from './wall-overlaps.js';
 
 export const VIEW_PRESETS={top:{name:'Сверху',direction:[0,1,0],up:[0,0,-1]},bottom:{name:'Снизу',direction:[0,-1,0],up:[0,0,1]},front:{name:'Спереди',direction:[0,0,1],up:[0,1,0]},back:{name:'Сзади',direction:[0,0,-1],up:[0,1,0]},left:{name:'Слева',direction:[-1,0,0],up:[0,1,0]},right:{name:'Справа',direction:[1,0,0],up:[0,1,0]}};
 export function projectView(p,view){
@@ -62,6 +63,7 @@ export function projectedElementAxes(floor,e,view,host){
 }
 export function projectedElements(floor,view){
  floor=visibleFloor(floor);
+ const joins=wallCornerJoins(floor.walls);
  const members=floor.structures||[],items=[...floor.walls,...floor.slabs,...floor.furniture,...members].map(element=>({element}));
  for(const wall of floor.walls)for(const element of wall.openings)items.push({element,host:wall});
  return items.filter(({element})=>!element.hidden&&canMoveVertical(element)).map(({element:e,host})=>{
@@ -71,10 +73,9 @@ export function projectedElements(floor,view){
   }))));
   const [bottom,top]=verticalRange(e,host);
   if(e.kind==='wall'){
-   const length=Math.hypot(e.b.x-e.a.x,e.b.y-e.a.y),ux=(e.b.x-e.a.x)/length,uy=(e.b.y-e.a.y)/length;
+   const frame=elementFrame(e);
    for(const block of wallBlocks(e,e.height)){
-    const a={x:e.a.x+ux*block.start,y:e.a.y+uy*block.start},b={x:e.a.x+ux*block.end,y:e.a.y+uy*block.end};
-    add(elementFootprint({...e,a,b}),bottom+block.bottom,bottom+block.top);
+    add(wallSegmentCorners(frame,block.start,block.end,joins.get(e.id),true),bottom+block.bottom,bottom+block.top);
    }
   }else if(isFastener(e)){
    const circle=diameter=>Array.from({length:24},(_,i)=>({x:e.x+diameter/2*Math.cos(i*Math.PI/12),y:e.y+diameter/2*Math.sin(i*Math.PI/12)}));

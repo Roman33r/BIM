@@ -2,6 +2,8 @@ import {findElement} from './elements.js';
 import {elementAnchors,elementAxes,elementFrame,elementFootprint,framePoint,add,sub,mul,dot,length} from './transforms.js';
 import {floorElements,elementVisible} from './selection.js';
 import {wallSegments} from './model.js';
+import {wallCornerJoins,wallSegmentCorners} from './wall-overlaps.js';
+import {isElementShown} from './visibility.js';
 import {rimBoardSegments,isRoundStructure} from './structures.js';
 
 export const INTERSECTION_ROLE='Пересечение';
@@ -10,13 +12,11 @@ export function outlineEdges(points,id){
  return points.map((a,index)=>({a,b:points[(index+1)%points.length],id}));
 }
 
-function planEdges(element,floor){
+function planEdges(element,floor,joins){
  if(element.kind==='wall'){
   const frame=elementFrame(element);
-  return wallSegments(element).flatMap(([start,end])=>outlineEdges([
-   framePoint(frame,start,0),framePoint(frame,end,0),
-   framePoint(frame,end,frame.h),framePoint(frame,start,frame.h)
-  ],element.id));
+  return wallSegments(element).flatMap(([start,end])=>outlineEdges(
+   wallSegmentCorners(frame,start,end,joins.get(element.id),true),element.id));
  }
  if(element.type==='rim'){
   return rimBoardSegments(element,floor.sourceStructures||floor.structures).flatMap(board=>
@@ -30,11 +30,17 @@ function planEdges(element,floor){
 
 export function snapTargets(floor,excludedId,axes=true,options={}){
  const excluded=new Set(Array.isArray(excludedId)?excludedId:[excludedId]), points=[], lines=[],segments=[],edges=[];
+ const joins=wallCornerJoins(floor.walls.filter(wall=>isElementShown(floor,wall)));
  for(const {element,host} of floorElements(floor)){
   if(excluded.has(element.id) || excluded.has(host?.id) || !elementVisible(element,options)) continue;
-  points.push(...elementAnchors(element,host).map(p=>({...p,id:element.id})));
+  const anchors=elementAnchors(element,host),join=element.kind==='wall'&&joins.get(element.id);
+  if(join){
+   const frame=elementFrame(element);
+   points.push(...anchors.filter(p=>p.role!=='Угол').map(p=>({...p,id:element.id})));
+   points.push(...wallSegmentCorners(frame,0,frame.w,join,true).map(p=>({...p,role:'Угол',id:element.id})));
+  }else points.push(...anchors.map(p=>({...p,id:element.id})));
   if(element.kind==='guide'&&element.type==='line')segments.push(element);
-  edges.push(...planEdges(element,floor));
+  edges.push(...planEdges(element,floor,joins));
   if(axes && options.axisTypes?.[element.kind]!==false) lines.push(...elementAxes(element,host).map(a=>({...a,id:element.id})));
  }
  return {points,lines,segments,edges};
@@ -42,6 +48,30 @@ export function snapTargets(floor,excludedId,axes=true,options={}){
 
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
 const lineParameter=(t,segment)=>segment.style==='infinite'?t:Math.max(0,Math.min(1,t));
+
+export function snapWallPoint(point,walls,tolerance,{alignment=true,lock}={}){
+ let best=null,endpoint=null;
+ const usable=location=>!lock||Math.abs(location[lock.axis]-lock.value)<1e-7;
+ for(const wall of walls){
+  if(wall.tiltX||wall.tiltY)continue;
+  const vector=sub(wall.b,wall.a),size=length(vector),unit=mul(vector,1/size);
+  const delta=sub(point,wall.a),along=dot(delta,unit),across=Math.abs(cross(delta,unit));
+  if(across>wall.thickness/2+tolerance)continue;
+  for(const [location,distanceAlong] of [[wall.a,Math.abs(along)],[wall.b,Math.abs(along-size)]]){
+   if(distanceAlong>tolerance||!usable(location))continue;
+   const distance=length(sub(point,location));
+   if(!endpoint||distance<endpoint.distance)endpoint={point:location,distance,label:'Конец оси стены'};
+  }
+  if(along<=0||along>=size||!wallSegments(wall).some(([start,end])=>along>=start&&along<=end))continue;
+  const location=add(wall.a,mul(unit,along));
+  if(usable(location)&&(!best||across<best.distance))best={point:location,distance:across,label:'Ось стены'};
+ }
+ const result=endpoint||best;
+ if(!result)return null;
+ const target={...result.point};
+ return {...result,point:target,marker:{...target,role:result.label},
+  guides:alignment?['x','y'].map(component=>({a:target,b:point,component})):[]};
+}
 
 export function nearestIntersection(point,targets,tolerance,{axes=true,onlyAxis}={}){
  if(!targets.segments?.length&&!targets.edges?.length&&(!axes||!targets.lines?.length))return null;

@@ -18,6 +18,7 @@ import {holeVolumes} from './hole-display.js';
 import {componentGeometries} from './assembly.js';
 import {boardGeometry} from './board-mounts.js';
 import {VIEW_PRESETS,cameraStep,projectView,unprojectView} from './views.js';
+import {wallCornerJoins} from './wall-overlaps.js';
 export function createScene(container,onSelect,gestures={}){
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
  renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','Редактируемая 3D-модель');container.append(renderer.domElement);
@@ -186,11 +187,24 @@ export function createScene(container,onSelect,gestures={}){
   const structures=floor.structures||[],allStructures=floor.sourceStructures||structures,structuresById=new Map(allStructures.map(e=>[e.id,e]));
   for(const e of structures)buildStructure(tiltedLayer(layer,e,isPileCap(e)?structuresById.get(e.pileId):undefined),e,ids.has(e.id),textured,allStructures);
 
+  const joins=wallCornerJoins(floor.walls);
   for(const wall of floor.walls){
    const mat=material(wall.material,ids.has(wall.id),textured),h=section?Math.min(wall.height,heightLimit):wall.height;
    let wallLayer=tiltedLayer(layer,wall);
    if(wall.baseElevation){const raised=new THREE.Group();raised.position.y=wall.baseElevation;wallLayer.add(raised);wallLayer=raised;}
-   for(const {start,end,bottom,top} of wallBlocks(wall,h))localBox(wallLayer,wall,start,end,bottom,top,mat,wall.id);
+   const join=joins.get(wall.id),length=wallLength(wall);
+   for(const {start,end,bottom,top} of wallBlocks(wall,h)){
+    const mesh=localBox(wallLayer,wall,start,end,bottom,top,mat,wall.id);
+    const left=start===0?(join?.start??0):0,right=end===length?(join?.end??0):0;
+    if(mesh&&(left||right)){
+     const {geometry}=mesh,vertices=geometry.attributes.position;
+     for(let i=0;i<vertices.count;i++){
+      const x=vertices.getX(i),shift=x<0?left:right;
+      vertices.setX(i,x+(vertices.getZ(i)<0?shift:-shift));
+     }
+     geometry.computeVertexNormals();
+    }
+   }
    for(const o of wall.openings){
     if(o.hidden)continue;
     if(o.sill>=h)continue;

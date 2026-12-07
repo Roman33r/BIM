@@ -18,10 +18,15 @@ function values(item){
 export function commonProperties(items){
  if(!items.length)return [];
  const all=items.map(values);
- return Object.keys(labels).filter(k=>all.every(v=>k in v)).map(key=>{
+ const fields=Object.keys(labels).filter(k=>all.every(v=>k in v)).map(key=>{
   const degrees=['angle','tiltX','tiltY'].includes(key),count=key==='holeCount',first=all[0][key],mixed=all.some(v=>Math.abs(v[key]-first)>1e-7);
   return {key,label:key==='height'&&items.every(i=>isRoundStructure(i.element))?'Длина свай':labels[key],value:mixed?null:first*(degrees||count?1:1000),unit:degrees?'°':count?'шт.':'мм',scale:degrees||count?1:1000};
  });
+ if(items.every(({element})=>element.kind==='wall')){
+  const first=Boolean(items[0].element.loadBearing);
+  fields.unshift({key:'loadBearing',label:'Несущая стена',value:items.some(({element})=>Boolean(element.loadBearing)!==first)?null:first,type:'checkbox'});
+ }
+ return fields;
 }
 export function applyBulkProperty(floor,ids,key,value){
  const items=[...ids].map(id=>findElement(floor,id)).filter(Boolean);
@@ -29,7 +34,13 @@ export function applyBulkProperty(floor,ids,key,value){
   if(!Number.isFinite(value))throw new Error('Введите корректное перемещение.');
   if(key==='dz')translateVertical(floor,ids,value);else translateSelection(floor,ids,key==='dx'?value:0,key==='dy'?value:0);return;
  }
- if(!commonProperties(items).some(f=>f.key===key))throw new Error('Параметр недоступен для всей группы.');
+ const field=commonProperties(items).find(f=>f.key===key);
+ if(!field)throw new Error('Параметр недоступен для всей группы.');
+ if(field.type==='checkbox'){
+  if(typeof value!=='boolean')throw new Error('Выберите состояние флажка.');
+  for(const {element} of items)element[key]=value;
+  return;
+ }
  if(!Number.isFinite(value))throw new Error('Введите корректное число.');
  for(const {element:e} of items){
   if(key==='angle')setElementAngle(floor,e.id,value);

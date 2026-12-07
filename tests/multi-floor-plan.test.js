@@ -4,12 +4,44 @@ import {angleValue} from '../annotations.js';
 import {translateElement} from '../elements.js';
 import {createEmptyProject,validateProject} from '../model.js';
 import {planBounds,renderPlan,exportSVG} from '../plan.js';
-import {snapWallTranslation} from '../snapping.js';
-import {resizeElement,rotateElement,rotatePoint} from '../transforms.js';
-import {hiddenWallEnds} from '../wall-overlaps.js';
+import {snapWallPoint,snapWallTranslation} from '../snapping.js';
+import {elementFrame,resizeElement,rotateElement,rotatePoint} from '../transforms.js';
+import {hiddenWallEnds,wallCornerJoins,wallSegmentCorners} from '../wall-overlaps.js';
+import {footprintsOverlap} from '../assembly.js';
+import {projectedElements} from '../views.js';
 
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-8,`${actual} ≠ ${expected}`);
 const wall=(id,a,b,thickness)=>({kind:'wall',id,name:id,a:{x:a[0],y:a[1]},b:{x:b[0],y:b[1]},thickness,height:3,material:'Кирпич',openings:[]});
+
+test('drawing a wall near the side of another wall snaps to its centerline or its centerline endpoint',()=>{
+ const existing=wall('existing',[0,0],[4,0],.3);
+ assert.deepEqual(snapWallPoint({x:4.025,y:.13},[existing],.07).point,{x:4,y:0});
+ assert.deepEqual(snapWallPoint({x:2,y:.13},[existing],.07).point,{x:2,y:0});
+ assert.equal(snapWallPoint({x:4.025,y:.13},[existing],.07,{lock:{axis:'y',value:.13}}),null);
+ existing.openings.push({position:2,width:1});
+ assert.equal(snapWallPoint({x:2,y:.13},[existing],.07),null);
+});
+
+test('a corner covers its outer quadrant and shares an edge without changing either wall axis',()=>{
+ const floor=createEmptyProject().floors[0];
+ const first=wall('first',[0,0],[4,0],.3),second=wall('second',[4,4],[4,0],.4);
+ floor.walls.push(first,second);
+ const joins=wallCornerJoins(floor.walls),bounds=floor.walls.map(wall=>{
+  const frame=elementFrame(wall);
+  return wallSegmentCorners(frame,0,frame.w,joins.get(wall.id),true);
+ });
+ near(bounds[0][1].x,4.2);near(bounds[0][1].y,-.15);
+ near(bounds[1][2].x,4.2);near(bounds[1][2].y,-.15);
+ near(bounds[0][2].x,3.8);near(bounds[0][2].y,.15);
+ near(bounds[1][1].x,3.8);near(bounds[1][1].y,.15);
+ assert.equal(footprintsOverlap(...bounds),false);
+ assert.deepEqual(first.b,{x:4,y:0});
+ assert.deepEqual(second.b,{x:4,y:0});
+ assert.doesNotMatch(renderPlan(floor).content,/class="hidden-wall-end"/);
+ assert.ok(projectedElements(floor,'bottom').every(({parts})=>parts[0].some(p=>Math.abs(p.x-4.2)<1e-8)));
+ second.openings.push({position:3.72,width:.35});
+ assert.equal(wallCornerJoins(floor.walls).size,0);
+});
 
 test('wall dragging aligns a side and end at once with perpendicular wall faces',()=>{
  const moving=wall('moving',[0,0],[4,0],.3);

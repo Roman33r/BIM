@@ -11,6 +11,14 @@ const EPS=1e-7;
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
 const mm=value=>Math.round(value*1000);
 
+export function foundationClearances(wallBottom,grade,finishBottom=null){
+ const wallClearance=wallBottom-grade;
+ const finishClearance=finishBottom===null?null:finishBottom-grade;
+ if(wallClearance<.15-EPS)throw new Error(`П. 11.2.3: низ каркасных стен на ${mm(wallClearance)} мм выше земли. Требуется минимум 150 мм.`);
+ if(finishClearance!==null&&finishClearance<.25-EPS)throw new Error(`П. 11.2.3: низ отделки на ${mm(finishClearance)} мм выше земли. Требуется минимум 250 мм.`);
+ return {wallClearance,finishClearance};
+}
+
 function number(value,min,max,label){
  if(!Number.isFinite(value)||value<min-EPS||value>max+EPS)throw new Error(`${label}: допустимый диапазон ${mm(min)}–${mm(max)} мм.`);
  return value;
@@ -128,10 +136,7 @@ export function foundationLayout(floor,settings,makeId){
  const axes=sourceAxes(floor,settings),spans=layoutAxes(axes);
  const wallBottom=settings.source==='rectangle'?number(settings.wallBottom,-100,100,'Отметка низа каркасных стен')
   :Math.min(...axes.map(wall=>wall.baseElevation??0));
- const wallClearance=wallBottom-grade;
- if(wallClearance<.15-EPS)throw new Error(`П. 11.2.3: низ каркасных стен на ${mm(wallClearance)} мм выше земли. Требуется минимум 150 мм.`);
- const finishClearance=facade==='wood'?number(finishBottom,-100,100,'Отметка низа отделки')-grade:null;
- if(finishClearance!==null&&finishClearance<.25-EPS)throw new Error(`П. 11.2.3: низ отделки на ${mm(finishClearance)} мм выше земли. Требуется минимум 250 мм.`);
+ const {wallClearance,finishClearance}=foundationClearances(wallBottom,grade,facade==='wood'?number(finishBottom,-100,100,'Отметка низа отделки'):null);
  if(rimTop>wallBottom+EPS)throw new Error('Верх обвязки выше низа каркасных стен. Уточните отметку опирания и высоту обвязки.');
 
  const elements=[];

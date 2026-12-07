@@ -13,7 +13,7 @@ import {STRUCTURE_TYPES,isStructure,isRoundStructure,isPileCap,linkedPileSelecti
 import {endpointAtLength,rulerTicks,segmentMeasurement} from './measurements.js';
 import {canTiltElement,setElementTilt,tiltFields} from './spatial.js';
 import {GUIDE_STYLES} from './construction-guides.js';
-import {foundationLayout,FOUNDATION_STANDARD} from './foundation-layout.js';
+import {openFoundationWizard} from './foundation-wizard.js';
 import {pileAreaPoints} from './pile-layout.js';
 import {snapToGrid,validGridStep} from './grid.js';
 import {isFastener,isRingFastener,capHoles,capHoleSettings} from './hardware.js';
@@ -961,75 +961,15 @@ function chooseStructure(category,cap){
  });
 }
 function chooseAutoFoundation(){
- $('modal').close();
- const level=floor(),wallIds=[...selectedIds].filter(id=>level.walls.some(wall=>wall.id===id));
- const bearingCount=level.walls.filter(wall=>wall.loadBearing).length;
- const defaultSource=wallIds.length>1?'selected':bearingCount?'bearing':wallIds.length?'selected':'rectangle';
- const field=(name,label,value='',step='any')=>`<div><label for="foundation-${name}">${label}</label><input id="foundation-${name}" name="${name}" type="number" step="${step}" value="${value}" required></div>`;
- const fields=(group,title,body)=>`<fieldset class="foundation-fields" data-foundation-group="${group}"><legend>${title}</legend>${body}</fieldset>`;
- modal('Фундамент и обвязка',`<form id="auto-foundation-form" class="floor-form">
-  <p>Рабочий этаж — ${escapeHTML(level.name)}. Введите параметры из расчёта или рабочего проекта. Отметки задаются в мм относительно рабочего этажа.</p>
-  <p><a href="${FOUNDATION_STANDARD.url}" target="_blank" rel="noopener noreferrer">${FOUNDATION_STANDARD.label}</a>, пп. 5.2, 11.1.1–11.1.2, 11.2.1, 11.2.3 и 11.3.1.</p>
-  <label for="foundation-reference">Номер или название расчёта / рабочего проекта</label><input id="foundation-reference" name="reference" type="text" maxlength="160" required>
-  <label class="foundation-check"><input name="inScope" type="checkbox" required> Отдельно стоящий одноквартирный дом с деревянным каркасом. Рабочий этаж соответствует первому этажу здания.</label>
-  <label class="foundation-check"><input name="timber" type="checkbox" required> В проекте предусмотрены сухие хвойные пиломатериалы, защита от увлажнения и антисептирование.</label>
-  ${fields('always','Параметры здания',`${field('storeys','Количество этажей',project.floors.length,'1')}
-   <div><label for="foundation-type">Тип фундамента</label><select id="foundation-type" name="type"><option value="screwPile">Винтовые сваи с оголовками</option><option value="pile">Бетонные сваи</option><option value="strip">Ленточный</option></select></div>
-   <div><label for="foundation-source">Откуда взять оси</label><select id="foundation-source" name="source"><option value="rectangle">Прямоугольник (только периметр)</option><option value="bearing" ${bearingCount?'':'disabled'}>Несущие стены (${bearingCount})</option><option value="selected" ${wallIds.length?'':'disabled'}>Выделенные стены (${wallIds.length})</option></select></div>
-   <div><label for="foundation-facade">Наружная отделка</label><select id="foundation-facade" name="facade" required><option value="">Выберите по проекту</option><option value="wood">Деревянная обшивка / штукатурка по деревянной обрешётке</option><option value="other">Другая отделка</option></select></div>`)}
-  ${fields('rectangle','Периметр по осям',field('x','Начало X, мм',0)+field('y','Начало Y, мм',0)+field('width','Ширина по осям X, мм')+field('depth','Длина по осям Y, мм')+field('wallBottom','Низ каркасных стен, мм'))}
-  ${fields('always','Отметки и размеры',field('grade','Наивысшая планировочная отметка земли, мм')+field('bearingTop','Поверхность опирания обвязки, мм')+field('rimWidth','Общая ширина обвязки из 3 досок, мм')+field('rimHeight','Высота обвязки, мм')+field('foundationHeight','Длина сваи, мм'))}
-  ${fields('wood','Отделка',field('finishBottom','Низ наружной обшивки или штукатурки, мм'))}
-  ${fields('strip','Лента',field('stripWidth','Ширина ленты, мм'))}
-  ${fields('piles','Сваи',field('diameter','Диаметр ствола сваи, мм')+field('minSpacing','Мин. расстояние между осями свай, мм')+field('maxSpacing','Макс. шаг по оси, мм'))}
-  ${fields('screwPile','Лопасть и оголовок',field('bladeDiameter','Диаметр лопасти, мм')+field('bladeThickness','Толщина лопасти, мм')+field('bladePitch','Шаг витка лопасти, мм')+field('capWidth','Ширина оголовка, мм')+field('capDepth','Длина оголовка, мм')+field('capHeight','Толщина оголовка, мм'))}
-  <p class="property-note">Мастер проверяет отметки и раскладывает детали. Несущую способность, осадки, сечения, стыки, армирование и крепёж подтверждают отдельным расчётом. Нестандартные узлы оформляются вручную.</p>
-  <p id="foundation-result" class="foundation-result" role="status" hidden></p>
-  <div class="modal-actions"><button class="button" type="submit">Проверить схему</button><button class="button primary" type="button" id="foundation-apply" disabled>Создать в модели</button></div>
- </form>`);
- $('modal').classList.add('foundation-dialog');
- const form=$('auto-foundation-form'),result=$('foundation-result'),apply=$('foundation-apply');
- let prepared=null;
- form.elements.source.value=defaultSource;
- const updateFields=()=>{
-  prepared=null;apply.disabled=true;result.hidden=true;
-  const {type,source,facade}=form.elements;
-  const groups=new Set(['always',type.value,source.value,facade.value]);
-  if(type.value!=='strip')groups.add('piles');
-  for(const fieldset of form.querySelectorAll('[data-foundation-group]')){
-   fieldset.hidden=fieldset.disabled=!groups.has(fieldset.dataset.foundationGroup);
+ const dialog=$('modal'),level=floor();
+ dialog.close();
+ openFoundationWizard({dialog,show:content=>modal('Фундамент и обвязка',content),project,level,wallIds:[...selectedIds],dark:preferences.dark,
+  onCreate:elements=>{
+   if(!mutate(()=>{level.structures.push(...elements);setSelection([]);},'Фундамент и обвязка созданы'))return false;
+   dialog.close();setTool('select');fitPlan();scene?.reset();
+   return true;
   }
-  form.querySelector('label[for="foundation-foundationHeight"]').textContent=type.value==='strip'?'Высота ленты, мм':'Длина сваи, мм';
- };
- form.oninput=updateFields;form.onchange=updateFields;updateFields();
- form.onsubmit=event=>{
-  event.preventDefault();
-  const inputs=form.elements;
-  const meter=name=>inputs.namedItem(name).valueAsNumber/1000;
-  const lengths=Object.fromEntries(['grade','bearingTop','rimWidth','rimHeight','foundationHeight','wallBottom','finishBottom','stripWidth','diameter','minSpacing','maxSpacing','bladeDiameter','bladeThickness','bladePitch','capWidth','capDepth','capHeight'].map(name=>[name,meter(name)]));
-  try{
-   const settings={...lengths,wallIds,type:inputs.type.value,source:inputs.source.value,facade:inputs.facade.value,
-    reference:inputs.reference.value,storeys:inputs.storeys.valueAsNumber,inScope:inputs.inScope.checked,timber:inputs.timber.checked,
-    rectangle:{x:meter('x'),y:meter('y'),width:meter('width'),depth:meter('depth')}};
-   prepared=foundationLayout(level,settings,()=>uid('АФ'));
-   const candidate=clone(project);
-   candidate.floors.find(f=>f.id===level.id).structures.push(...clone(prepared.elements));
-   validateProject(candidate);
-   const counts=prepared.strips?`Участков ленты: ${prepared.strips}.`:`Свай: ${prepared.piles}. Оголовков: ${prepared.caps}. Наибольший шаг: ${fmt(prepared.maxSpan*1000,1)} мм.`;
-   result.textContent=`${counts} Участков обвязки: ${prepared.beams}. П. 11.2.3 — низ стен на ${fmt(prepared.wallClearance*1000,1)} мм выше земли${prepared.finishClearance===null?'':`, низ отделки на ${fmt(prepared.finishClearance*1000,1)} мм выше земли`}.`;
-   result.dataset.state='ok';apply.disabled=false;
-  }catch(error){
-   prepared=null;apply.disabled=true;result.dataset.state='error';result.textContent=error.message;
-  }
-  result.hidden=false;
- };
- apply.onclick=()=>{
-  if(!prepared)return;
-  const elements=prepared.elements;
-  if(mutate(()=>{floor().structures.push(...elements);setSelection([]);},`Фундамент и обвязка созданы · ${elements.length} элементов`)){
-   $('modal').close();setTool('select');fitPlan();scene?.reset();
-  }
- };
+ });
 }
 function choosePileArea(){
  $('modal').close();

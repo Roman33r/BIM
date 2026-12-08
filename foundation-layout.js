@@ -121,7 +121,7 @@ function supportsAlong(spans,minSpacing,maxSpacing,limit){
  return {centers,maxSpan};
 }
 
-export function foundationLayout(floor,settings,makeId){
+export function foundationLayout(floor,settings,makeId,target=floor){
  const {type,grade,bearingTop,facade,finishBottom,reference}=settings;
  if(!['screwPile','pile','strip'].includes(type))throw new Error('Выберите тип фундамента.');
  if(!['bearing','selected','rectangle'].includes(settings.source))throw new Error('Выберите источник осей.');
@@ -139,9 +139,9 @@ export function foundationLayout(floor,settings,makeId){
  const {wallClearance,finishClearance}=foundationClearances(wallBottom,grade,facade==='wood'?number(finishBottom,-100,100,'Отметка низа отделки'):null);
  if(rimTop>wallBottom+EPS)throw new Error('Верх обвязки выше низа каркасных стен. Уточните отметку опирания и высоту обвязки.');
 
- const elements=[];
+ const elements=[],offset=floor.elevation-target.elevation;
  const create=(kind,points,properties)=>{
-  const element={...makeStructure(kind,makeId(kind),points),...properties,designReference:reference.trim()};
+  const element={...makeStructure(kind,makeId(kind),points),...properties,elevation:properties.elevation+offset,designReference:reference.trim()};
   elements.push(element);
   return element;
  };
@@ -167,7 +167,7 @@ export function foundationLayout(floor,settings,makeId){
   }:{};
   const min=number(settings.minSpacing,blade.bladeDiameter??diameter,100,'Минимальный шаг свай');
   const max=number(settings.maxSpacing,min,100,'Максимальный шаг свай');
-  const limit=Math.floor((2000-floor.structures.length-spans.length)/(cap?2:1));
+  const limit=Math.floor((2000-target.structures.length-spans.length)/(cap?2:1));
   const supports=supportsAlong(spans,min,max,limit);maxSpan=supports.maxSpan;
   if(cap&&supports.centers.some((a,i,centers)=>centers.some((b,j)=>j>i&&Math.abs(a.x-b.x)<cap.w-EPS&&Math.abs(a.y-b.y)<cap.d-EPS)))throw new Error('При заданных размерах соседние оголовки пересекаются. Сверьте габариты и шаг с проектом.');
   for(const center of supports.centers){
@@ -182,8 +182,11 @@ export function foundationLayout(floor,settings,makeId){
    create('rim',[vertices[i-1],vertices[i]],{height:rimHeight,thickness:rimWidth,elevation:rimTop});
   }
  }
- if(floor.structures.length+elements.length>2000)throw new Error('Схема превышает вместимость этажа.');
- const existing=floor.structures.filter(e=>e.kind==='foundation'||e.kind==='framing').map(e=>({range:verticalRange(e),outline:elementFootprint(e)}));
+ if(target.structures.length+elements.length>2000)throw new Error('Схема превышает вместимость этажа.');
+ const existing=(target===floor?[target]:[target,floor]).flatMap(level=>
+  level.structures.filter(e=>e.kind==='foundation'||e.kind==='framing').map(e=>({
+   range:verticalRange(e).map(z=>z+(level.elevation-target.elevation)),outline:elementFootprint(e)
+  })));
  for(const element of elements){
   const [low,high]=verticalRange(element),outline=elementFootprint(element);
   if(existing.some(({range,outline:other})=>low<range[1]-EPS&&high>range[0]+EPS&&footprintsOverlap(outline,other)))throw new Error('Схема пересекается с существующим фундаментом или каркасом. Проверьте элементы на рабочем этаже.');

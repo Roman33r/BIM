@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {foundationLayout} from '../foundation-layout.js';
-import {createEmptyProject,validateProject} from '../model.js';
+import {buildingFloor,createEmptyProject,foundationFloor,validateProject} from '../model.js';
 import {verticalRange} from '../vertical.js';
 import {elementFootprint} from '../transforms.js';
 import {footprintsOverlap} from '../assembly.js';
@@ -57,6 +57,22 @@ test('lays out strip footing under the rim without adding piles',()=>{
  assert.deepEqual(strips[0].b,point(6.225,0));
  floor.structures.push(...result.elements);
  validateProject(project);
+});
+
+test('uses first-floor wall axes and writes project elevations in the foundation datum',()=>{
+ const project=createEmptyProject(),floor=buildingFloor(project),target=foundationFloor(project);
+ floor.elevation=1.2;target.elevation=-.8;
+ floor.walls.push(wall('bearing-wall',point(0,0),point(4,0)));
+ let id=0;
+ const generate=()=>foundationLayout(floor,{...projectSettings,source:'bearing'},type=>`${type}-${++id}`,target);
+ const result=generate();
+ assert.equal(result.wallClearance,.35);
+ assert.equal(result.piles,3);
+ assert.ok(result.elements.filter(e=>e.type==='rim').every(beam=>Math.abs(beam.elevation+target.elevation-floor.elevation)<1e-8));
+ target.structures.push(...result.elements);
+ validateProject(project);
+ assert.equal(floor.structures.length,0);
+ assert.throws(generate,/пересекается с существующим/);
 });
 
 test('includes interior bearing axes and creates one concrete pile at a four-way crossing',()=>{

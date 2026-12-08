@@ -1,4 +1,4 @@
-import {clone,uid,validateProject} from './model.js';
+import {clone,isFoundationFloor,uid,validateProject} from './model.js';
 import {foundationClearances,foundationLayout,FOUNDATION_STANDARD} from './foundation-layout.js';
 import {planBounds,renderPlan} from './plan.js';
 import {isRoundStructure} from './structures.js';
@@ -23,9 +23,9 @@ function wizardMarkup(storeys,bearingCount,selectedCount){
      <details class="foundation-origin"><summary>Координаты начала X и Y</summary><div>${field('x','Начало X, мм',{value:0})}${field('y','Начало Y, мм',{value:0})}</div></details>`,'rectangle')}
     ${fields('Проект',`<div><label for="foundation-reference">Расчёт или рабочий проект</label><input id="foundation-reference" name="reference" type="text" maxlength="160" placeholder="Номер или название" required></div>
      ${field('storeys','Количество этажей',{value:storeys,step:1,min:1,max:3})}
-     <label class="foundation-check"><input name="inScope" type="checkbox" required> Отдельно стоящий одноквартирный дом с деревянным каркасом. Рабочий этаж соответствует первому этажу здания.</label>`)}
+     <label class="foundation-check"><input name="inScope" type="checkbox" required> Отдельно стоящий одноквартирный дом с деревянным каркасом. Оси взяты с первого этажа здания.</label>`)}
    `)}
-   ${page(1,'Все отметки задаются в миллиметрах относительно уровня рабочего этажа.',`
+   ${page(1,'Все отметки задаются в миллиметрах относительно уровня первого этажа.',`
     ${fields('Уровни',field('grade','Наивысшая отметка земли, мм')+field('bearingTop','Поверхность опирания обвязки, мм')+`<div><label for="foundation-facade">Наружная отделка</label><select id="foundation-facade" name="facade" required><option value="">Выберите по проекту</option><option value="wood">Деревянная обшивка / штукатурка по деревянной обрешётке</option><option value="other">Другая отделка</option></select></div>`)}
     ${fields('Низ стен',field('wallBottom','Низ каркасных стен, мм'),'rectangle')}
     <p id="foundation-wall-level" hidden></p>
@@ -67,14 +67,15 @@ function previewImage(level,elements,dark){
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }
 
-export function openFoundationWizard({dialog,show,project,level,wallIds,dark,onCreate}){
+export function openFoundationWizard({dialog,show,project,level,target,wallIds,dark,onCreate}){
  const selectedWalls=level.walls.filter(wall=>wallIds.includes(wall.id));
  const bearingWalls=level.walls.filter(wall=>wall.loadBearing);
  const key=JSON.stringify([project.id,level.id]);
- show(wizardMarkup(project.floors.length,bearingWalls.length,selectedWalls.length));
+ const storeys=project.floors.filter(floor=>!isFoundationFloor(floor)).length;
+ show(wizardMarkup(Math.max(1,storeys),bearingWalls.length,selectedWalls.length));
  dialog.classList.add('foundation-dialog');
  const get=id=>dialog.querySelector('#foundation-'+id);
- get('floor').textContent=`Рабочий этаж — ${level.name}`;
+ get('floor').textContent=`Оси и отметки — ${level.name} · Размещение — ${target.name}`;
  const form=dialog.querySelector('form'),inputs=form.elements;
  const panels=[...form.querySelectorAll('[data-foundation-step]')],jumps=[...form.querySelectorAll('[data-foundation-jump]')];
  const back=get('back'),next=get('next'),apply=get('apply'),scroll=form.querySelector('.foundation-scroll');
@@ -123,11 +124,11 @@ export function openFoundationWizard({dialog,show,project,level,wallIds,dark,onC
     foundationHeight:meter(inputs.type.value==='strip'?'stripHeight':'pileLength'),reference:inputs.reference.value,
     storeys:inputs.storeys.valueAsNumber,inScope:inputs.inScope.checked,timber:inputs.timber.checked,
     rectangle:{x:meter('x'),y:meter('y'),width:meter('width'),depth:meter('depth')}};
-   const layout=foundationLayout(level,settings,()=>uid('АФ'));
+   const layout=foundationLayout(level,settings,()=>uid('АФ'),target);
    const candidate=clone(project);
-   candidate.floors.find(f=>f.id===level.id).structures.push(...clone(layout.elements));
+   candidate.floors.find(f=>f.id===target.id).structures.push(...clone(layout.elements));
    validateProject(candidate);
-   preview.querySelector('img').src=previewImage(level,layout.elements,dark);
+   preview.querySelector('img').src=previewImage(target,layout.elements,dark);
    const counts=layout.strips?[['Участки ленты',layout.strips]]:[['Сваи',layout.piles],['Наибольший шаг',mm(layout.maxSpan)]];
    if(layout.caps)counts.push(['Оголовки',layout.caps]);
    counts.push(['Участки обвязки',layout.beams]);

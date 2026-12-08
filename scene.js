@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {openingSpan,wallBlocks,wallLength} from './model.js';
+import {isFoundationFloor,openingSpan,wallBlocks,wallLength} from './model.js';
 import {buildFurniture} from './furniture-scene.js';
 import {elementFrame,framePoint,elementAxes,transformHandles,groupRotation} from './transforms.js';
 import {axisElements,elementVisible,extendSelection,selectionBounds,showSelectionBox} from './selection.js';
@@ -321,7 +321,8 @@ export function createScene(container,onSelect,gestures={}){
   const fit=floorLayout!==layout;
   floorLayout=layout;currentFloor=floor;dark=!!opts.dark;section=!!opts.section;
   clearLayers();
-  ground.position.y=Math.min(...levels.map(level=>level.elevation+Math.min(-.24,
+  const occupied=levels.filter(level=>!isFoundationFloor(level)||level.walls.length||level.slabs.length||level.structures.length||level.furniture.length);
+  ground.position.y=Math.min(...(occupied.length?occupied:[floor]).map(level=>level.elevation+Math.min(-.24,
    ...level.slabs.map(slab=>-slab.thickness-.04),...(level.structures||[]).map(e=>(isFastener(e)?fastenerRange(e)[0]:e.elevation-e.height)-.12))));
   for(const level of levels){
    const layer=new THREE.Group(),active=level.id===floor.id;

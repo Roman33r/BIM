@@ -1,14 +1,52 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDemo,createEmptyProject,validateProject,clone,canPlaceOpening} from '../model.js';
-import {listElements,findElement,translateElement,translateSelection,elementPosition,makeFurniture} from '../elements.js';
+import {buildingFloor,createDemo,createEmptyProject,foundationFloor,validateProject,clone,canPlaceOpening} from '../model.js';
+import {listElements,findElement,translateElement,translateSelection,elementPosition,makeFurniture,moveSelectionToFloor} from '../elements.js';
+import {makeStructure} from '../structures.js';
+import {verticalRange} from '../vertical.js';
 import {renderPlan,planBounds} from '../plan.js';
 import {selectInPlan,selectionBounds} from '../selection.js';
 import {snapTargets} from '../snapping.js';
 import {loadProjects,saveProjects,CATALOG_KEY,LEGACY_KEY} from '../project-store.js';
 
 function memoryStorage(){const data=new Map();return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};}
-test('a new project has one genuinely empty floor, including after validation and rendering',()=>{const p=createEmptyProject('Студия');validateProject(p);assert.equal(p.floors.length,1);assert.equal(listElements(p.floors[0]).length,0);const html=renderPlan(p.floors[0]).content;assert.ok(!html.includes('data-element='));assert.ok(!html.includes('Терраса'));});
+test('a new project has an empty first floor and an empty foundation level below it',()=>{
+ const project=validateProject(createEmptyProject('Студия'));
+ const floor=buildingFloor(project),foundation=foundationFloor(project);
+ assert.deepEqual(project.floors,[floor,foundation]);
+ assert.equal(foundation.name,'Фундамент');
+ assert.ok(foundation.elevation<floor.elevation);
+ for(const level of project.floors){
+  assert.equal(listElements(level).length,0);
+  assert.doesNotMatch(renderPlan(level).content,/data-element=|Терраса/);
+ }
+});
+test('loading a saved project adds one foundation level and reuses an existing named level',()=>{
+ const project=createDemo(),levels=project.floors.slice(0,2);
+ project.floors=levels.slice();
+ const migrated=validateProject(clone(project));
+ assert.deepEqual(migrated.floors.slice(0,2),levels);
+ assert.deepEqual(validateProject(clone(migrated)),migrated);
+ const existing=migrated.floors.at(-1);
+ delete existing.role;
+ existing.elevation=-1;
+ assert.equal(foundationFloor(validateProject(migrated)),existing);
+ assert.equal(migrated.floors.length,3);
+ assert.equal(existing.elevation,-1);
+});
+test('transferring a pile and its cap to the foundation keeps their project elevations',()=>{
+ const project=createEmptyProject(),floor=buildingFloor(project),foundation=foundationFloor(project);
+ const pile=makeStructure('screwPile','pile',[{x:0,y:0}]),cap=makeStructure('pileCap','cap',[{x:0,y:0}]);
+ cap.pileId=pile.id;floor.structures.push(pile,cap);validateProject(project);
+ const before=floor.structures.map(e=>verticalRange(e).map(z=>z+floor.elevation));
+ moveSelectionToFloor(floor,foundation,[pile.id],{preserveElevation:true});
+ validateProject(project);
+ assert.equal(floor.structures.length,0);
+ for(const [i,element] of foundation.structures.entries()){
+  assert.ok(verticalRange(element).every((z,j)=>Math.abs(z+foundation.elevation-before[i][j])<1e-8));
+ }
+ assert.equal(cap.pileId,pile.id);
+});
 test('every demo element has a unique selectable plan representation',()=>{const p=createDemo(),f=p.floors[0],ids=listElements(f).map(e=>e.id),html=renderPlan(f,{labels:true,dimensions:true}).content;assert.equal(new Set(ids).size,ids.length);for(const id of ids){assert.ok(findElement(f,id),id);assert.ok(html.includes(`data-element="${id}"`),id);}});
 test('moving a wall translates both endpoints and preserves hosted opening coordinates',()=>{const f=createDemo().floors[0],wall=f.walls[1],o=wall.openings[0],before=elementPosition(o,wall),oldLength=Math.hypot(wall.b.x-wall.a.x,wall.b.y-wall.a.y);translateElement(f,wall.id,1.25,-.5);assert.deepEqual(elementPosition(o,wall),{x:before.x+1.25,y:before.y-.5});assert.equal(Math.hypot(wall.b.x-wall.a.x,wall.b.y-wall.a.y),oldLength);assert.ok(canPlaceOpening(wall,o,o.id));});
 test('openings move along their host and stop at neighbors and wall edges',()=>{const p=createDemo(),f=p.floors[0],wall=f.walls[1],o=wall.openings[0];translateElement(f,o.id,100,100);assert.ok(canPlaceOpening(wall,o,o.id));assert.ok(o.position<wall.openings[1].position);translateElement(f,o.id,-100,-100);assert.ok(o.position>=o.width/2+.08);assert.ok(canPlaceOpening(wall,o,o.id));validateProject(p);});

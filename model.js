@@ -46,21 +46,38 @@ export function wallBlocks(wall,height=wall.height){
 function makeWall(id,a,b,openings=[],outer=false){return {id,kind:'wall',name:outer?'Наружная стена':'Внутренняя стена',a:{x:a[0],y:a[1]},b:{x:b[0],y:b[1]},thickness:outer?0.3:0.15,height:3,material:outer?'Кирпич':'Газобетон',loadBearing:outer,openings};}
 const windowAt=(id,position,width=1.8)=>({id,kind:'window',name:'Окно',position,width,height:1.5,sill:0.9});
 const doorAt=(id,position,width=0.9)=>({id,kind:'door',name:'Дверь',position,width,height:2.1,sill:0});
+export const isFoundationFloor=floor=>floor.role==='foundation';
+export const foundationFloor=project=>project.floors.find(isFoundationFloor);
+export const buildingFloor=project=>project.floors.find(floor=>!isFoundationFloor(floor))??project.floors[0];
+export function newFloor(name,elevation,height){
+ return {id:uid('floor'),name,elevation,height,walls:[],slabs:[],rooms:[],dimensions:[],furniture:[],structures:[],construction:[]};
+}
+function ensureFoundationFloor(project){
+ if(foundationFloor(project))return project;
+ const existing=project.floors.find(floor=>floor.name.trim().toLowerCase()==='фундамент');
+ if(existing)existing.role='foundation';
+ else{
+  const lowest=Math.min(...project.floors.map(floor=>floor.elevation));
+  const elevation=Math.max(-100,Math.round((lowest-.3)*1000)/1000);
+  project.floors.push({...newFloor('Фундамент',elevation,1),role:'foundation'});
+ }
+ return project;
+}
 export function createDemo(){
  const walls=[makeWall('СТ-001',[0,0],[12,0],[windowAt('ОК-001',2.1),doorAt('ДВ-001',6,1.2),windowAt('ОК-002',10.1)],true),makeWall('СТ-014',[12,0],[12,9],[windowAt('ОК-003',1.9,1.6),windowAt('ОК-004',6.7,2.4)],true),makeWall('СТ-003',[12,9],[0,9],[windowAt('ОК-005',2.2,2),doorAt('ДВ-002',6,1.8),windowAt('ОК-006',9.8,2)],true),makeWall('СТ-004',[0,9],[0,0],[windowAt('ОК-007',2.1,1.8),windowAt('ОК-008',7.2,1.6)],true),makeWall('СТ-005',[4.2,0],[4.2,3.5],[doorAt('ДВ-003',2.65)]),makeWall('СТ-006',[8,0],[8,4.5],[doorAt('ДВ-004',3.55,1)]),makeWall('СТ-007',[0,3.5],[4.2,3.5]),makeWall('СТ-008',[2.5,3.5],[2.5,5.5],[doorAt('ДВ-005',1,0.75)]),makeWall('СТ-009',[0,5.5],[4.2,5.5],[doorAt('ДВ-006',3.2,0.8)]),makeWall('СТ-010',[4.2,3.5],[4.2,5.5],[doorAt('ДВ-007',1,0.8)])];
  const floor={id:'floor-1',name:'1 этаж',elevation:0,height:3,walls,slabs:[{id:'ПЛ-001',kind:'slab',name:'Перекрытие',thickness:0.2,material:'Бетон',points:[{x:0,y:0},{x:12,y:0},{x:12,y:9},{x:0,y:9}]}],dimensions:[],rooms:[{name:'Кабинет',x:0.15,y:0.15,w:3.97,h:3.27},{name:'Холл',x:4.28,y:0.15,w:3.64,h:5.27},{name:'Кухня',x:8.08,y:0.15,w:3.77,h:4.27},{name:'Санузел',x:0.15,y:3.58,w:2.27,h:1.84},{name:'Постирочная',x:2.58,y:3.58,w:1.54,h:1.84},{name:'Гостиная',x:0.15,y:5.58,w:11.7,h:3.27}]};
  const upper=clone(floor);upper.id='floor-2';upper.name='2 этаж';upper.elevation=3;upper.rooms[0].name='Спальня';upper.rooms[2].name='Детская';upper.rooms[5].name='Спальня';upper.walls.forEach(w=>{w.id+='-2';w.openings.forEach(o=>o.id+='-2')});upper.slabs[0].id='ПЛ-002';
- return migrateElements({schemaVersion:1,name:'Дом в сосновом бору',updatedAt:new Date().toISOString(),floors:[floor,upper]});
+ return ensureFoundationFloor(migrateElements({schemaVersion:1,name:'Дом в сосновом бору',updatedAt:new Date().toISOString(),floors:[floor,upper]}));
 }
 export function createEmptyProject(name='Новый проект'){
- return {schemaVersion:1,contentVersion:2,id:uid('project'),name:name.trim()||'Новый проект',updatedAt:new Date().toISOString(),floors:[{id:uid('floor'),name:'1 этаж',elevation:0,height:3,walls:[],slabs:[],rooms:[],dimensions:[],furniture:[],structures:[],construction:[]}]};
+ return ensureFoundationFloor({schemaVersion:1,contentVersion:2,id:uid('project'),name:name.trim()||'Новый проект',updatedAt:new Date().toISOString(),floors:[newFloor('1 этаж',0,3)]});
 }
 export function validateProject(value){
  const fail=()=>{throw new Error('Файл не соответствует формату проекта версии 1.');};
  const num=(n,min=-1000,max=1000)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
  const str=(s,max=100)=>typeof s==='string'&&s.length>0&&s.length<=max;
  const point=p=>p&&num(p.x)&&num(p.y);
- if(!value||value.schemaVersion!==1||!str(value.name)||!Array.isArray(value.floors)||!value.floors.length||value.floors.length>20)fail();
+ if(!value||value.schemaVersion!==1||!str(value.name)||!Array.isArray(value.floors)||!value.floors.length||value.floors.length>21)fail();
  if(value.contentVersion!==undefined&&value.contentVersion!==2)fail();
  for(const f of value.floors)if(!f||!Array.isArray(f.walls)||!Array.isArray(f.slabs)||!Array.isArray(f.rooms)||!Array.isArray(f.dimensions)||f.rooms.some(r=>!r||typeof r!=='object')||f.dimensions.some(d=>!d||typeof d!=='object'))fail();
  migrateElements(value);
@@ -137,5 +154,8 @@ export function validateProject(value){
   }
  }
  if(value.estimatePrices!==undefined&&(!value.estimatePrices||typeof value.estimatePrices!=='object'||Array.isArray(value.estimatePrices)||Object.keys(value.estimatePrices).length>10000||Object.values(value.estimatePrices).some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>1e9)))throw new Error('Некорректные цены сметы.');
+ ensureFoundationFloor(value);
+ const foundations=value.floors.filter(isFoundationFloor).length;
+ if(foundations!==1||value.floors.length-foundations>20)fail();
  return value;
 }

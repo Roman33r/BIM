@@ -1,4 +1,4 @@
-import {createDemo,createEmptyProject,clone,wallLength,uid,projectPoint,canPlaceOpening,polygonArea,validateProject} from './model.js';
+import {buildingFloor,clone,createDemo,createEmptyProject,foundationFloor,isFoundationFloor,newFloor,wallLength,uid,projectPoint,canPlaceOpening,polygonArea,validateProject} from './model.js';
 import {renderPlan,exportSVG,planBounds} from './plan.js';
 import {hydrateIcons} from './icons.js';
 import {findElement,listElements,elementPosition,translateElement,translateSelection,detachFixings,makeFurniture,setOpeningDoor,moveSelectionToFloor,FLOOR_COLLECTIONS,FURNITURE_TYPES,assemblySelection} from './elements.js';
@@ -34,7 +34,7 @@ const fmt=(value,digits=0)=>Number(value).toLocaleString('ru-RU',{maximumFractio
 const escapeHTML=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let project=createDemo(),projects=[],loadWarning='',preferences={dark:false,grid:true,gridSnap:false,gridStep:.25,labels:true,dimensions:true,snap:true,axes:true,guides:true,allFloors:false,textures:true,rulers:true,holeXray:false,surfacePlacement:true,axisTypes:{}};
 try{({project,projects}=loadProjects(localStorage));const prefs=JSON.parse(localStorage.getItem(PREFS_KEY)||'{}');for(const k of Object.keys(preferences))if(typeof prefs[k]==='boolean'&&k!=='axisTypes')preferences[k]=prefs[k];if(validGridStep(prefs.gridStep))preferences.gridStep=prefs.gridStep;for(const kind of Object.keys(AXIS_TYPES))if(prefs.axisTypes?.[kind]===false)preferences.axisTypes[kind]=false;}catch{loadWarning='Не удалось прочитать локальное сохранение. Открыт пример; исходное сохранение не изменено.';}
-let floorId=project.floors[0].id,tool='select',view='plan',draft=[],hover=null,pan=null,spaceHeld=false,section=false,scene=null,scenePromise=null;
+let floorId=buildingFloor(project).id,tool='select',view='plan',draft=[],hover=null,pan=null,spaceHeld=false,section=false,scene=null,scenePromise=null;
 let structureType='pile';
 let constructionType='dashed';
 let pileArea=null,pileAreaType='screwPile',pileSpacing=1.5;
@@ -45,11 +45,17 @@ let planDirection='top',verticalMode=false;
 let sceneDirection='orbit',planCube,sceneCube;
 let boardBindingTarget=null,boardBindingMounts=[];
 const treeOpen=new Set(),treeSeen=new Set();
-let selectedIds=new Set(project.floors[0].walls.filter(w=>w.id==='СТ-014').map(w=>w.id)),marquee=null;
+let selectedIds=new Set(buildingFloor(project).walls.filter(w=>w.id==='СТ-014').map(w=>w.id)),marquee=null;
 let history=[],future=[],toastTimer,saveFailed=false,movement=null,editorFeedback={},baseCamera={x:-2.1,y:-2.4,w:16.2,h:16},camera={...baseCamera};
 let cursorPoint={x:0,y:0};
-const floor=()=>project.floors.find(f=>f.id===floorId)||project.floors[0];
+const floor=()=>project.floors.find(f=>f.id===floorId)||buildingFloor(project);
 const otherFloors=()=>preferences.allFloors?project.floors.filter(f=>f.id!==floorId):[];
+function foundationWallReference(){
+ const source=buildingFloor(project);
+ if(!isFoundationFloor(floor())||source.id===floorId)return null;
+ return {...source,slabs:[],structures:[],furniture:[],rooms:[],dimensions:[],construction:[]};
+}
+const planReferenceFloors=()=>preferences.allFloors?otherFloors():[foundationWallReference()].filter(Boolean);
 const elevation=value=>(value===0?'±':value>0?'+':'')+fmt(value,3);
 function singleSelection(){return selectedIds.size===1?selectedIds.values().next().value:null;}
 function selected(){return findElement(floor(),singleSelection());}
@@ -76,7 +82,7 @@ function select(id,extend=false){
  else selectMany(id?[id]:[]);
 }
 function updateEditButtons(){$('undo').disabled=!history.length;$('redo').disabled=!future.length;$('copy-button').disabled=!selectedIds.size;$('delete-button').disabled=!selectedIds.size;}
-function fitPlan(){baseCamera=planDirection==='top'?planBounds(floor(),otherFloors()):orthographicBounds([floor(),...otherFloors()],planDirection);camera={...baseCamera};renderPlanView();}
+function fitPlan(){baseCamera=planDirection==='top'?planBounds(floor(),planReferenceFloors()):orthographicBounds([floor(),...otherFloors()],planDirection);camera={...baseCamera};renderPlanView();}
 function updateViewBox(){$('plan-svg').setAttribute('viewBox',`${camera.x} ${camera.y} ${camera.w} ${camera.h}`);$('zoom-value').textContent=fmt(baseCamera.w/camera.w*100)+'%';renderRulers();}
 function renderRulers(){
  const matrix=$('plan-svg').getScreenCTM(),visible=preferences.rulers&&matrix?.a>0&&$('drawing-surface').clientWidth>0;
@@ -142,7 +148,7 @@ function renderPlanView(){
   ?{a:draft[0],b:draft[1],offset:Math.max(-100,Math.min(100,linearDimensionOffset(draft[0],draft[1],hover||draft[1])))}:null;
  renderMeasurement(measurement);
  renderDrawingInput(start,drawMeasurement);
- $('plan-svg').innerHTML=renderPlan(floor(),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds,referenceFloors:otherFloors(),draft:['angle','measure'].includes(tool)||dimensionDraft||wallPreview?[]:points,infiniteDraft:tool==='construction'&&constructionType==='infinite',angleDraft:tool==='angle'?points:null,wallPreview,structurePreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
+ $('plan-svg').innerHTML=renderPlan(floor(),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds,referenceFloors:planReferenceFloors(),draft:['angle','measure'].includes(tool)||dimensionDraft||wallPreview?[]:points,infiniteDraft:tool==='construction'&&constructionType==='infinite',angleDraft:tool==='angle'?points:null,wallPreview,structurePreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
 }
 function drawingStart(){
  if(!draft.length)return null;
@@ -182,7 +188,7 @@ function renderMeasurement(measurement){
  if(panel.innerHTML!==summary)panel.innerHTML=summary;
 }
 
-const floorsByElevation=()=>[...project.floors].sort((a,b)=>b.elevation-a.elevation);
+const floorsByElevation=()=>[...project.floors].sort((a,b)=>Number(isFoundationFloor(a))-Number(isFoundationFloor(b))||b.elevation-a.elevation);
 const floorLabel=f=>`${f.name} · ${elevation(f.elevation)} м`;
 function floorOptions(){
  return floorsByElevation().map(f=>`<option value="${escapeHTML(f.id)}" ${f.id===floorId?'selected':''}>${escapeHTML(floorLabel(f))}</option>`).join('');
@@ -199,7 +205,7 @@ function renderFloors(){
   const button=document.createElement('button');button.className='floor-item'+(f.id===floorId?' active':'');
   button.dataset.floor=f.id;button.title=floorLabel(f);
   button.setAttribute('aria-pressed',String(f.id===floorId));
-  button.innerHTML='<i data-icon="layers"></i><span></span>'+(f.id===floorId?'<i class="floor-eye" data-icon="eye"></i>':'');
+  button.innerHTML=`<i data-icon="${isFoundationFloor(f)?'foundation':'layers'}"></i><span></span>`+(f.id===floorId?'<i class="floor-eye" data-icon="eye"></i>':'');
   button.querySelector('span').textContent=f.name;button.addEventListener('click',()=>chooseFloor(f.id));list.append(button);
  }
  hydrateIcons(list);
@@ -212,7 +218,7 @@ function render(){
  $('plan-title').textContent=(preferences.allFloors?'Все этажи · Рабочий: ':'План · ')+level.name;
  $('floor-elevation').textContent=elevation(level.elevation)+' м';
  $('model-title').textContent='3D · '+(section?'Отсечка':preferences.allFloors?'Все этажи':level.name);
- $('element-count').textContent=`${level.walls.length} стен · ${level.walls.reduce((s,w)=>s+w.openings.length,0)} проёмов`;
+ $('element-count').textContent=isFoundationFloor(level)?'Элементов · '+listElements(level).length:`${level.walls.length} стен · ${level.walls.reduce((s,w)=>s+w.openings.length,0)} проёмов`;
  renderFloors();renderPlanView();renderInspector();updateToolHint();updateEditButtons();applyPreferenceButtons();updateCoordinates();refreshScene();
 }
 function propertyInput(key,label,value,{min=0,max=100000,step=10,unit='мм'}={}){return `<div class="property-row"><label for="property-${key}">${label}</label><div class="input-unit"><input id="property-${key}" data-property="${key}" type="number" value="${value}" min="${min}" max="${max}" step="${step}" aria-label="${label}"><span>${unit}</span></div></div>`;}
@@ -339,7 +345,8 @@ function transferSelection(floorIdTarget){
   const item=findElement(current,id);return item&&!item.host;
  }))return;
  const moved=mutate(()=>{
-  setSelection(moveSelectionToFloor(current,target,selectedIds));floorId=target.id;draft=[];hover=null;editorFeedback={};
+  const preserveElevation=isFoundationFloor(current)||isFoundationFloor(target);
+  setSelection(moveSelectionToFloor(current,target,selectedIds,{preserveElevation}));floorId=target.id;draft=[];hover=null;editorFeedback={};
  },'Перенесено на этаж «'+target.name+'»');
  if(moved&&!preferences.allFloors)fitPlan();
 }
@@ -463,7 +470,7 @@ function updateToolHint(){
  if(tool==='select'&&planDirection!=='top')hint=VIEW_PRESETS[planDirection].name+' · Перемещайте детали в плоскости вида · Page Up / Down — высота';
  if(tool==='select'&&verticalMode)hint='Перемещение по Z · Потяните деталь вверх или вниз · Shift — шаг 100 мм';
  if(tool==='mount-board')hint=draft.length?'Выберите отверстие второго оголовка':'Выберите отверстие первого оголовка';
- if(tool==='select'&&!listElements(floor()).length)hint='Пустой этаж · Выберите «Стена», «Плита» или добавьте мебель';
+ if(tool==='select'&&!listElements(floor()).length)hint=isFoundationFloor(floor())?'Выберите «Фундамент» или «Каркас», чтобы начать построение':'Пустой этаж · Выберите «Стена», «Плита» или добавьте мебель';
  if(tool==='slab')hint=`${floorLabel(floor())} · ${hint}`;
  if(tool==='angle')hint=['Укажите вершину угла','Укажите точку на первом луче','Укажите точку на втором луче'][draft.length];
  if(tool==='dimension')hint=['Размер · 1/3 · Укажите первую точку','Размер · 2/3 · Укажите вторую точку или введите длину','Размер · 3/3 · Задайте высоту размерной линии третьим щелчком'][draft.length];
@@ -503,7 +510,15 @@ function snapped(point,event){let p={x:point.x,y:point.y};editorFeedback={};
    const walls=tool==='wall'?level.walls.filter(wall=>isElementShown(level,wall)):[];
    const wallCursor=lock?{...p,[lock.axis]:lock.value}:p;
    const wallSnap=walls.length?snapWallPoint(wallCursor,walls,tolerance,{...options,lock}):null;
-   let result=wallSnap||snapPoint(p,snapTargets(level,null,preferences.axes,sceneOptions()),tolerance,options);
+   let result=wallSnap;
+   if(!result){
+    const config=sceneOptions(),targets=snapTargets(level,null,preferences.axes,config),reference=foundationWallReference();
+    if(reference){
+     const extra=snapTargets(reference,null,preferences.axes,config);
+     for(const key of Object.keys(targets))targets[key].push(...extra[key]);
+    }
+    result=snapPoint(p,targets,tolerance,options);
+   }
    if(tool==='wall'&&draft.length&&!lock){
     if(!result.label&&preferences.gridSnap)result={...result,point:snapToGrid(p,preferences.gridStep)};
     result=alignWallDraft(draft[0],result,walls,tolerance,options.alignment);
@@ -884,9 +899,9 @@ function cancelElementDrag(){if(!movement)return;project=clone(movement.before.p
 
 function nudgeSelected(dx,dy){if(selectedIds.size)mutate(()=>{translateSelection(floor(),selectedIds,dx,dy);if(preferences.surfacePlacement)for(const id of selectedIds){const e=findElement(floor(),id)?.element;if(e)autoPlaceOnSurface(floor(),e,[...selectedIds]);}});}
 function nudgeVertical(delta){if(selectedIds.size)mutate(()=>translateVertical(floor(),selectedIds,delta),'Перемещение по Z · '+fmt(delta*1000)+' мм');else toast('Сначала выделите детали.');}
-function openWorkspaceProject(next){if(!save())return;try{const catalog=saveProjects(localStorage,projects,next);projects=catalog;project=clone(next);}catch{toast('Не удалось сохранить новый проект. Скачайте текущий проект и освободите место.');return;}floorId=project.floors[0].id;setSelection([]);history=[];future=[];draft=[];section=false;setTool('select');fitPlan();render();scene?.reset();$('modal').close();}
-function showNewProject(){modal('Создать проект','<p>Откроется пустой проект с одним этажом. Текущий проект останется в списке «Мои проекты».</p><label for="new-project-name">Название проекта</label><input type="text" id="new-project-name" maxlength="100" value="Новый проект"><div class="modal-actions"><button class="button" id="cancel-new-project">Отмена</button><button class="button primary" id="create-project-confirm">Создать проект</button></div>');const submit=()=>{const name=$('new-project-name').value.trim();if(name)openWorkspaceProject(createEmptyProject(name));};$('create-project-confirm').onclick=submit;$('cancel-new-project').onclick=()=>$('modal').close();$('new-project-name').onkeydown=e=>{if(e.key==='Enter')submit();};$('new-project-name').select();}
-function showProjects(){if(!save())return;modal('Мои проекты','<p>Проекты на этом устройстве</p><div id="project-catalog" class="project-catalog"></div><div class="modal-actions"><button class="button primary" id="catalog-new-project"><i data-icon="plus"></i>Новый проект</button></div>');for(const p of [...projects].reverse()){const button=document.createElement('button');button.className='catalog-project'+(p.id===project.id?' active':'');button.innerHTML='<i data-icon="folder"></i><span><strong></strong><small></small></span><i data-icon="chevron"></i>';button.querySelector('strong').textContent=p.name;button.querySelector('small').textContent=p.floors.length+' эт. · '+new Date(p.updatedAt).toLocaleDateString('ru-RU')+(p.id===project.id?' · открыт':'');button.onclick=()=>openWorkspaceProject(p);$('project-catalog').append(button);}$('catalog-new-project').onclick=showNewProject;hydrateIcons($('modal-content'));}
+function openWorkspaceProject(next){if(!save())return;try{const catalog=saveProjects(localStorage,projects,next);projects=catalog;project=clone(next);}catch{toast('Не удалось сохранить новый проект. Скачайте текущий проект и освободите место.');return;}floorId=buildingFloor(project).id;setSelection([]);history=[];future=[];draft=[];section=false;setTool('select');fitPlan();render();scene?.reset();$('modal').close();}
+function showNewProject(){modal('Создать проект','<p>Откроется пустой проект с первым этажом и уровнем «Фундамент». Текущий проект останется в списке «Мои проекты».</p><label for="new-project-name">Название проекта</label><input type="text" id="new-project-name" maxlength="100" value="Новый проект"><div class="modal-actions"><button class="button" id="cancel-new-project">Отмена</button><button class="button primary" id="create-project-confirm">Создать проект</button></div>');const submit=()=>{const name=$('new-project-name').value.trim();if(name)openWorkspaceProject(createEmptyProject(name));};$('create-project-confirm').onclick=submit;$('cancel-new-project').onclick=()=>$('modal').close();$('new-project-name').onkeydown=e=>{if(e.key==='Enter')submit();};$('new-project-name').select();}
+function showProjects(){if(!save())return;modal('Мои проекты','<p>Проекты на этом устройстве</p><div id="project-catalog" class="project-catalog"></div><div class="modal-actions"><button class="button primary" id="catalog-new-project"><i data-icon="plus"></i>Новый проект</button></div>');for(const p of [...projects].reverse()){const button=document.createElement('button');button.className='catalog-project'+(p.id===project.id?' active':'');button.innerHTML='<i data-icon="folder"></i><span><strong></strong><small></small></span><i data-icon="chevron"></i>';button.querySelector('strong').textContent=p.name;button.querySelector('small').textContent=p.floors.filter(f=>!isFoundationFloor(f)).length+' эт. · '+new Date(p.updatedAt).toLocaleDateString('ru-RU')+(p.id===project.id?' · открыт':'');button.onclick=()=>openWorkspaceProject(p);$('project-catalog').append(button);}$('catalog-new-project').onclick=showNewProject;hydrateIcons($('modal-content'));}
 function undo(){if(!history.length)return;future.push(snapshot());restore(history.pop());}
 function redo(){if(!future.length)return;history.push(snapshot());restore(future.pop());}
 function applyPreferenceButtons(){for(const [id,key] of [['grid-button','grid'],['grid-snap-button','gridSnap'],['labels-button','labels'],['dimensions-button','dimensions'],['snap-button','snap'],['guides-button','guides'],['hole-xray-button','holeXray'],['surface-placement-button','surfacePlacement'],['textures-button','textures']]){$(id).classList.toggle('active',preferences[key]);$(id).setAttribute('aria-pressed',String(preferences[key]));} $('axes-button').classList.toggle('active',preferences.axes);syncAxisOptions();}
@@ -996,15 +1011,17 @@ function chooseStructure(category,cap){
  if($('auto-foundation-button'))$('auto-foundation-button').onclick=chooseAutoFoundation;
  $$('[data-structure]').forEach(button=>button.onclick=()=>{
   if(cap){installCapFasteners(cap,button.dataset.structure);return;}
-  structureType=button.dataset.structure;inspectorTab='geometry';$('modal').close();setTool('structure');
+  structureType=button.dataset.structure;inspectorTab='geometry';$('modal').close();
+  if(category==='foundation')chooseFloor(foundationFloor(project).id);
+  setTool('structure');
  });
 }
 function chooseAutoFoundation(){
- const dialog=$('modal'),level=floor();
+ const dialog=$('modal'),level=buildingFloor(project),target=foundationFloor(project);
  dialog.close();
- openFoundationWizard({dialog,show:content=>modal('Фундамент и обвязка',content),project,level,wallIds:[...selectedIds],dark:preferences.dark,
+ openFoundationWizard({dialog,show:content=>modal('Фундамент и обвязка',content),project,level,target,wallIds:[...selectedIds],dark:preferences.dark,
   onCreate:elements=>{
-   if(!mutate(()=>{level.structures.push(...elements);setSelection([]);},'Фундамент и обвязка созданы'))return false;
+   if(!mutate(()=>{target.structures.push(...elements);floorId=target.id;setSelection([]);},'Фундамент и обвязка созданы'))return false;
    dialog.close();setTool('select');fitPlan();scene?.reset();
    return true;
   }
@@ -1021,7 +1038,7 @@ function choosePileArea(){
  $('pile-area-type').value=pileAreaType;
  $('pile-area-form').onsubmit=event=>{
   event.preventDefault();pileAreaType=$('pile-area-type').value;pileSpacing=$('pile-area-step').valueAsNumber/1000;
-  $('modal').close();setTool('pile-area');
+  $('modal').close();chooseFloor(foundationFloor(project).id);setTool('pile-area');
  };
 }
 function updatePileArea(point){
@@ -1046,12 +1063,13 @@ function finishPileArea(event){
  setTool('select');
 }
 function editFloor(level){
- if(!level&&project.floors.length>=20){toast('В проекте может быть до 20 этажей.');return;}
- const top=floorsByElevation()[0];
- const initial=level||{name:`${project.floors.length+1} этаж`,elevation:Math.min(200,top.elevation+top.height),height:top.height};
+ const buildingLevels=floorsByElevation().filter(f=>!isFoundationFloor(f));
+ if(!level&&buildingLevels.length>=20){toast('В проекте может быть до 20 этажей здания.');return;}
+ const top=buildingLevels[0];
+ const initial=level||{name:`${buildingLevels.length+1} этаж`,elevation:top?Math.min(200,top.elevation+top.height):0,height:top?.height??3};
  modal(level?'Настроить этаж':'Добавить этаж',`<form id="floor-form" class="floor-form">
   <label for="floor-name">Название</label><input id="floor-name" type="text" maxlength="100" required value="${escapeHTML(initial.name)}">
-  <label for="floor-level">Отметка пола, м</label><input id="floor-level" type="number" required min="-100" max="200" step="any" value="${initial.elevation}">
+  <label for="floor-level">${level&&isFoundationFloor(level)?'Отметка уровня, м':'Отметка пола, м'}</label><input id="floor-level" type="number" required min="-100" max="200" step="any" value="${initial.elevation}">
   <label for="floor-height">Высота этажа, м</label><input id="floor-height" type="number" required min="1" max="15" step="any" value="${initial.height}">
   <div class="modal-actions"><button class="button" id="cancel-floor" type="button">Отмена</button><button class="button primary" type="submit">${level?'Сохранить':'Создать этаж'}</button></div>
  </form>`);
@@ -1064,9 +1082,9 @@ function editFloor(level){
   const ok=mutate(()=>{
    if(level)Object.assign(floor(),settings);
    else{
-    const id=uid('floor');
-    project.floors.push({id,...settings,walls:[],slabs:[],furniture:[],rooms:[],dimensions:[],structures:[],construction:[]});
-    floorId=id;setSelection([]);draft=[];hover=null;editorFeedback={};section=false;
+    const next=newFloor(settings.name,settings.elevation,settings.height);
+    project.floors.push(next);
+    floorId=next.id;setSelection([]);draft=[];hover=null;editorFeedback={};section=false;
    }
   },level?'Параметры этажа сохранены':'Этаж создан');
   if(ok){$('modal').close();if(!level)fitPlan();}
@@ -1156,9 +1174,9 @@ $('export-button').onclick=()=>menu('export-menu','export-button');$('project-me
 $('new-project').onclick=showNewProject;$('my-projects').onclick=showProjects;
 document.addEventListener('click',event=>{if(!event.target.closest('.dropdown')&&!event.target.closest('#export-button')&&!event.target.closest('#project-menu-button')&&!event.target.closest('.axes-control'))closeMenus();});
 $('import-button').onclick=()=>$('import-file').click();
-$('import-file').onchange=async event=>{const file=event.target.files[0];event.target.value='';if(!file)return;if(file.size>8*1024*1024){toast('Максимальный размер проекта — 8 МБ.');return;}try{const imported=validateProject(JSON.parse(await file.text()));actionModal('Открыть проект?',`Текущий проект будет заменён. Изменение можно отменить через Ctrl+Z. Скачайте текущий проект, если хотите сохранить отдельную копию.`,'Открыть',()=>{mutate(()=>{project=clone(imported);floorId=project.floors[0].id;setSelection([]);},'Проект открыт');fitPlan();});}catch(error){toast(error instanceof SyntaxError?'Не удалось прочитать JSON-файл.':error.message);}};
+$('import-file').onchange=async event=>{const file=event.target.files[0];event.target.value='';if(!file)return;if(file.size>8*1024*1024){toast('Максимальный размер проекта — 8 МБ.');return;}try{const imported=validateProject(JSON.parse(await file.text()));actionModal('Открыть проект?',`Текущий проект будет заменён. Изменение можно отменить через Ctrl+Z. Скачайте текущий проект, если хотите сохранить отдельную копию.`,'Открыть',()=>{mutate(()=>{project=clone(imported);floorId=buildingFloor(project).id;setSelection([]);},'Проект открыт');fitPlan();});}catch(error){toast(error instanceof SyntaxError?'Не удалось прочитать JSON-файл.':error.message);}};
 $('rename-project').onclick=()=>{modal('Название проекта','<p>Название можно изменить в любой момент.</p><label for="project-name-input">Проект</label><input type="text" id="project-name-input" maxlength="100"><div class="modal-actions"><button class="button primary" id="save-project-name">Сохранить</button></div>');$('project-name-input').value=project.name;$('project-name-input').focus();const submit=()=>{const name=$('project-name-input').value.trim();if(!name)return;mutate(()=>project.name=name);$('modal').close();};$('save-project-name').onclick=submit;$('project-name-input').onkeydown=e=>{if(e.key==='Enter')submit();};};
-$('reset-project').onclick=()=>actionModal('Восстановить пример?','Откроется исходный дом с двумя этажами. Текущую модель можно вернуть через Ctrl+Z.','Восстановить',()=>{mutate(()=>{project=createDemo();floorId=project.floors[0].id;setSelection(['СТ-014']);});fitPlan();});
+$('reset-project').onclick=()=>actionModal('Восстановить пример?','Откроется исходный дом с двумя этажами и уровнем «Фундамент». Текущую модель можно вернуть через Ctrl+Z.','Восстановить',()=>{mutate(()=>{project=createDemo();floorId=buildingFloor(project).id;setSelection(['СТ-014']);});fitPlan();});
 $('theme-button').onclick=()=>{closeMenus();togglePreference('dark');};
 $('add-floor').onclick=()=>editFloor();
 $('edit-floor').onclick=()=>editFloor(floor());

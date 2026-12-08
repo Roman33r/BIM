@@ -16,6 +16,7 @@ function demoFurniture(floor){
 export function migrateElements(project){
  if(project.contentVersion!==2){
   for(const floor of project.floors){
+   if(floor.role==='foundation')continue;
    floor.furniture??=demoFurniture(floor);
    if(floor.elevation===0){floor.slabs.push({id:`${floor.id}-terrace`,kind:'slab',name:'Терраса',thickness:.16,material:'Дерево',finish:'deck',points:[{x:-.15,y:9.15},{x:12.15,y:9.15},{x:12.15,y:11.3},{x:-.15,y:11.3}]},{id:`${floor.id}-porch`,kind:'slab',name:'Крыльцо',thickness:.16,material:'Бетон',points:[{x:5.2,y:-1.15},{x:6.8,y:-1.15},{x:6.8,y:-.15},{x:5.2,y:-.15}]});}
    const measured=[[[0,0],[12,0],-1.62],[[0,0],[4.2,0],-1.04],[[4.2,0],[8,0],-1.04],[[8,0],[12,0],-1.04],[[0,9],[0,0],-1.1],[[0,9],[12,9],3.05]];
@@ -33,14 +34,19 @@ export function findElement(floor,id){
  return null;
 }
 export function listElements(floor){return [...floor.walls.flatMap(w=>[w,...w.openings]),...FLOOR_COLLECTIONS.slice(1).flatMap(key=>floor[key]||[])];}
-export function moveSelectionToFloor(source,target,ids){
+export function moveSelectionToFloor(source,target,ids,{preserveElevation=false}={}){
  const selected=linkedPileSelection(source,ids),moved=[];
+ const delta=preserveElevation?source.elevation-target.elevation:0;
  for(const key of FLOOR_COLLECTIONS){
   const entities=source[key]||[],items=entities.filter(e=>selected.has(e.id));
   if(!items.length)continue;
   source[key]=entities.filter(e=>!selected.has(e.id));
   (target[key]??=[]).push(...items);
   for(const e of items){
+   if(delta){
+    if(key==='structures')e.elevation+=delta;
+    else if(['walls','slabs','furniture'].includes(key))e.baseElevation=(e.baseElevation??0)+delta;
+   }
    if(e.mounts){e.mounts=e.mounts.filter(m=>selected.has(m.capId));if(!e.mounts.length)delete e.mounts;}
    moved.push(e.id);
    if(e.openings)moved.push(...e.openings.filter(o=>selected.has(o.id)).map(o=>o.id));

@@ -62,7 +62,7 @@ jobs:
           mkdir -p _site
           cp index.html styles.css interaction.css app.js model.js plan.js scene.js icons.js elements.js project-store.js furniture-plan.js furniture-scene.js transforms.js snapping.js editor-overlay.js selection.js annotations.js wall-overlaps.js materials.js structures.js measurements.js spatial.js construction-guides.js pile-layout.js foundation-layout.js foundation-wizard.js grid.js hardware.js board-mounts.js vertical.js views.js view-cube.js view-snapping.js assembly.js hole-display.js visibility.js bulk-properties.js estimate.js .nojekyll _site/
           cp -r assets vendor _site/
-          sed -i -E "s|([.]/[a-zA-Z0-9_./-]+[.](js|css))([\"'])|\1?v=${GITHUB_SHA}\3|g" _site/index.html _site/*.js
+          sed -i -E "s~([.]/[a-zA-Z0-9_./-]+[.](js|css))([\"'])~\1?v=${GITHUB_SHA}\3~g" _site/index.html _site/*.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

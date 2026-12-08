@@ -2,7 +2,8 @@ import {FLOOR_COLLECTIONS,listElements} from './elements.js';
 export const ELEMENT_GROUPS={wall:'Стены',doorway:'Дверные проёмы',door:'Двери',window:'Окна',slab:'Перекрытия',foundation:'Фундаменты и сваи',framing:'Балки и каркас',fastener:'Крепёж',furniture:'Мебель и оборудование',room:'Помещения',dimension:'Размеры',guide:'Вспомогательная геометрия'};
 const transparentKinds=new Set(['wall','slab','furniture','foundation','framing','fastener','door','window']);
 export const canSetTransparency=element=>transparentKinds.has(element.kind);
-export const elementOpacity=element=>1-(element.transparency??0)/100;
+export const isTransparent=element=>element.transparency>0;
+export const elementOpacity=element=>isTransparent(element)?0:1;
 export function isElementShown(floor,element,host){return !floor.hidden&&!element.hidden&&!floor.hiddenKinds?.includes(element.kind)&&(!host||isElementShown(floor,host));}
 export function visibleFloor(floor){
  const result={...floor,sourceStructures:floor.sourceStructures||floor.structures};

@@ -1,4 +1,4 @@
-import {openingSpan,wallLength,wallSegments} from './model.js';
+import {doorSwing,openingSpan,wallLength,wallSegments} from './model.js';
 import {furniturePlan} from './furniture-plan.js';
 import {elementOpacity,visibleFloor} from './visibility.js';
 import {renderHoleXray} from './hole-display.js';
@@ -203,9 +203,14 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
   for(const o of wall.openings){
    if(o.hidden)continue;
    const [x]=openingSpan(o),sel=selectedIds.has(o.id),hitHeight=wall.thickness;
-   content+=`<g data-element="${esc(o.id)}" data-opening-kind="${o.kind}" stroke="${sel?'#2164ff':'var(--furniture-stroke)'}" stroke-opacity="${sel?1:elementOpacity(o)}" stroke-width="${sel?.035:.016}" fill="none">${rect(x,-hitHeight/2,o.width,hitHeight,'fill="transparent" stroke="none"')}`;
+   content+=`<g data-element="${esc(o.id)}" data-opening-kind="${o.kind}" stroke="${sel?'#2164ff':'var(--furniture-stroke)'}" stroke-width="${sel?.035:.016}" fill="none">${rect(x,-hitHeight/2,o.width,hitHeight,'fill="transparent" stroke="none"')}`;
    if(o.kind==='window')content+=path(`M${n(x)} -.045h${n(o.width)}M${n(x)} .045h${n(o.width)}`);
-   if(o.kind==='door')content+=path(`M${n(x)} 0v${n(o.width)}M${n(x)} ${n(o.width)}A${n(o.width)} ${n(o.width)} 0 0 0 ${n(x+o.width)} 0`);
+   if(o.kind==='door'){
+    const {hingeAtEnd,side}=doorSwing(o),hinge=hingeAtEnd?x+o.width:x,closed=hingeAtEnd?x:x+o.width,tip=side*o.width;
+    const sweep=Number(hingeAtEnd===(side>0));
+    content+=rect(hinge-.019,Math.min(0,tip),.038,o.width,`fill="currentColor" fill-opacity="${elementOpacity(o)*.24}"`);
+    content+=`<path d="M${n(hinge)} ${n(tip)}A${n(o.width)} ${n(o.width)} 0 0 ${sweep} ${n(closed)} 0" stroke-dasharray=".05 .035"/>`;
+   }
    if(o.kind==='doorway'&&sel)content+=rect(x,-wall.thickness/2,o.width,wall.thickness,'stroke-dasharray=".09 .06" pointer-events="none"');
    content+='</g>';
   }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {foundationLayout} from '../foundation-layout.js';
+import {bearingWallFoundationLayout,foundationLayout} from '../foundation-layout.js';
 import {buildingFloor,createEmptyProject,foundationFloor,validateProject} from '../model.js';
 import {verticalRange} from '../vertical.js';
 import {elementFootprint} from '../transforms.js';
@@ -103,4 +103,33 @@ test('rejects inadequate ground clearance, incompatible spacing and missing desi
  assert.throws(()=>layout(floor,{capWidth:2.1}),/оголовки пересекаются/);
  assert.throws(()=>layout(floor,{storeys:4}),/до трёх этажей/);
  assert.throws(()=>layout(floor,{reference:' '}),/Укажите расчёт/);
+});
+
+test('quick layout uses the wall base and creates linked caps without ground inputs',()=>{
+ const project=createEmptyProject(),floor=buildingFloor(project),target=foundationFloor(project);
+ floor.elevation=1;target.elevation=-1;
+ floor.walls.push({...wall('bearing',point(0,0),point(4,0)),baseElevation:.4},
+  {...wall('partition',point(0,1),point(4,1)),loadBearing:false});
+ const settings={type:'screwPile',member:'rim',withCaps:true,maxSpacing:1.5,foundationHeight:2,
+  diameter:.108,bladeDiameter:.3,bladeThickness:.006,bladePitch:.1,
+  capWidth:.25,capDepth:.26,capHeight:.02,holeCount:4,holeDiameter:.012,holeInset:.04,rimWidth:.16,rimHeight:.21};
+ let next=0;
+ const create=overrides=>bearingWallFoundationLayout(floor,{...settings,...overrides},type=>`${type}-${++next}`,target);
+ const result=create({});
+ assert.deepEqual([result.axes,result.piles,result.caps,result.beams],[1,4,4,1]);
+ assert.ok(result.maxSpan<=1.5);
+ const rim=result.elements.find(e=>e.type==='rim');
+ assert.equal(rim.elevation+target.elevation,floor.elevation+.4);
+ for(const cap of result.elements.filter(e=>e.type==='pileCap')){
+  assert.equal(cap.holeDiameter,.012);
+  assert.equal(cap.d,.26);
+  assert.equal(cap.elevation,verticalRange(rim)[0]);
+  assert.equal(verticalRange(cap)[0],result.elements.find(e=>e.id===cap.pileId).elevation);
+ }
+ const concrete=create({type:'pile',member:'beam',withCaps:false,diameter:.3});
+ assert.equal(concrete.caps,0);
+ assert.ok(concrete.elements.every(e=>e.type==='beam'||e.type==='pile'));
+ target.structures.push(...result.elements);
+ validateProject(project);
+ assert.throws(()=>create({}),/пересекается с существующим/);
 });

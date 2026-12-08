@@ -133,15 +133,32 @@ export function foundationLayout(floor,settings,makeId,target=floor){
  const rimWidth=number(settings.rimWidth,.02,10,'Ширина обвязки');
  const rimHeight=number(settings.rimHeight,.02,30,'Высота обвязки');
  const rimTop=number(bearingTop+rimHeight,-100,100,'Отметка верха обвязки');
- const axes=sourceAxes(floor,settings),spans=layoutAxes(axes);
+ const axes=sourceAxes(floor,settings);
  const wallBottom=settings.source==='rectangle'?number(settings.wallBottom,-100,100,'Отметка низа каркасных стен')
   :Math.min(...axes.map(wall=>wall.baseElevation??0));
  const {wallClearance,finishClearance}=foundationClearances(wallBottom,grade,facade==='wood'?number(finishBottom,-100,100,'Отметка низа отделки'):null);
  if(rimTop>wallBottom+EPS)throw new Error('Верх обвязки выше низа каркасных стен. Уточните отметку опирания и высоту обвязки.');
+ return {...buildFoundation(floor,target,makeId,settings,{axes,bearingTop,rimTop,rimWidth,rimHeight,grade,reference:reference.trim()}),wallClearance,finishClearance};
+}
 
+export function bearingWallFoundationLayout(floor,settings,makeId,target=floor){
+ if(!['screwPile','pile'].includes(settings.type))throw new Error('Выберите тип свай.');
+ if(!['rim','beam'].includes(settings.member))throw new Error('Выберите тип обвязки.');
+ if(!floor.walls.some(wall=>wall.loadBearing))throw new Error('На первом этаже отметьте стены как несущие в их свойствах.');
+ const axes=sourceAxes(floor,{source:'bearing'});
+ const rimTop=axes[0].baseElevation??0;
+ if(axes.some(wall=>Math.abs((wall.baseElevation??0)-rimTop)>EPS))throw new Error('Для общей обвязки отметки низа несущих стен должны совпадать.');
+ const rimWidth=number(settings.rimWidth,.02,10,'Ширина обвязки');
+ const rimHeight=number(settings.rimHeight,.02,30,'Высота обвязки');
+ return buildFoundation(floor,target,makeId,settings,{axes,bearingTop:rimTop-rimHeight,rimTop,rimWidth,rimHeight});
+}
+
+function buildFoundation(floor,target,makeId,settings,{axes,bearingTop,rimTop,rimWidth,rimHeight,grade,reference}){
+ const {type}=settings,spans=layoutAxes(axes),simple=grade===undefined;
  const elements=[],offset=floor.elevation-target.elevation;
  const create=(kind,points,properties)=>{
-  const element={...makeStructure(kind,makeId(kind),points),...properties,elevation:properties.elevation+offset,designReference:reference.trim()};
+  const element={...makeStructure(kind,makeId(kind),points),...properties,elevation:properties.elevation+offset};
+  if(reference)element.designReference=reference;
   elements.push(element);
   return element;
  };
@@ -154,18 +171,20 @@ export function foundationLayout(floor,settings,makeId,target=floor){
  }else{
   const height=number(settings.foundationHeight,.02,30,'Длина сваи');
   const diameter=number(settings.diameter,.05,type==='screwPile'?9.99:10,'Диаметр ствола');
-  const cap=type==='screwPile'?{
+  const cap=(simple?settings.withCaps:type==='screwPile')?{
    w:number(settings.capWidth,.05,30,'Ширина оголовка'),d:number(settings.capDepth,.05,30,'Длина оголовка'),
-   height:number(settings.capHeight,.005,30,'Толщина оголовка'),holeCount:0
+   height:number(settings.capHeight,.005,30,'Толщина оголовка'),holeCount:simple?settings.holeCount:0,
+   ...(simple&&settings.holeCount?{holeDiameter:settings.holeDiameter,holeInset:settings.holeInset}:{})
   }:null;
   const pileTop=number(bearingTop-(cap?.height??0),-100,100,'Отметка верха сваи');
-  if(pileTop-height>=grade-EPS)throw new Error('Низ сваи должен быть ниже указанной отметки земли. Проверьте проектную длину.');
-  const blade=cap?{
+  if(!simple&&pileTop-height>=grade-EPS)throw new Error('Низ сваи должен быть ниже указанной отметки земли. Проверьте проектную длину.');
+  const blade=type==='screwPile'?{
    bladeDiameter:number(settings.bladeDiameter,diameter+.01,10,'Диаметр лопасти'),
    bladeThickness:number(settings.bladeThickness,.002,.06,'Толщина лопасти'),
    bladePitch:number(settings.bladePitch,.01,height*.7-settings.bladeThickness,'Шаг витка лопасти')
   }:{};
-  const min=number(settings.minSpacing,blade.bladeDiameter??diameter,100,'Минимальный шаг свай');
+  const pileWidth=blade.bladeDiameter??diameter;
+  const min=simple?pileWidth:number(settings.minSpacing,pileWidth,100,'Минимальный шаг свай');
   const max=number(settings.maxSpacing,min,100,'Максимальный шаг свай');
   const limit=Math.floor((2000-target.structures.length-spans.length)/(cap?2:1));
   const supports=supportsAlong(spans,min,max,limit);maxSpan=supports.maxSpan;
@@ -175,11 +194,13 @@ export function foundationLayout(floor,settings,makeId,target=floor){
    if(cap)create('pileCap',[center],{...cap,elevation:bearingTop,pileId:pile.id});
   }
  }
- for(const span of spans){
+ const member=simple?settings.member:'rim',rimProperties={height:rimHeight,thickness:rimWidth,elevation:rimTop};
+ if(member==='beam')for(const points of stripSegments(spans,rimWidth))create(member,points,rimProperties);
+ else for(const span of spans){
   const vertices=pointsAlong(span,span.cuts);
   for(let i=1;i<vertices.length;i++){
    if(length(sub(vertices[i],vertices[i-1]))<.05-EPS)throw new Error('Слишком короткий участок обвязки в зоне пересечения осей.');
-   create('rim',[vertices[i-1],vertices[i]],{height:rimHeight,thickness:rimWidth,elevation:rimTop});
+   create(member,[vertices[i-1],vertices[i]],rimProperties);
   }
  }
  if(target.structures.length+elements.length>2000)throw new Error('Схема превышает вместимость этажа.');
@@ -191,7 +212,7 @@ export function foundationLayout(floor,settings,makeId,target=floor){
   const [low,high]=verticalRange(element),outline=elementFootprint(element);
   if(existing.some(({range,outline:other})=>low<range[1]-EPS&&high>range[0]+EPS&&footprintsOverlap(outline,other)))throw new Error('Схема пересекается с существующим фундаментом или каркасом. Проверьте элементы на рабочем этаже.');
  }
- return {elements,wallClearance,finishClearance,maxSpan,axes:axes.length,
+ return {elements,maxSpan,axes:axes.length,
   piles:elements.filter(isRoundStructure).length,caps:elements.filter(e=>e.type==='pileCap').length,
-  strips:elements.filter(e=>e.type==='strip').length,beams:elements.filter(e=>e.type==='rim').length};
+  strips:elements.filter(e=>e.type==='strip').length,beams:elements.filter(e=>e.type===member).length};
 }

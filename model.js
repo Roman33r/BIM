@@ -26,6 +26,16 @@ export function canPlaceOpening(wall,opening,exceptId=null){
    &&wall.openings.every(other=>other.id===exceptId||end+margin<=other.position-other.width/2+tolerance||start-margin>=other.position+other.width/2-tolerance);
 }
 export function openingSpan({position,width}){return [position-width/2,position+width/2];}
+export const DOOR_SWINGS={
+ 'left-inward':'Петли слева · внутрь',
+ 'right-inward':'Петли справа · внутрь',
+ 'left-outward':'Петли слева · наружу',
+ 'right-outward':'Петли справа · наружу'
+};
+export function doorSwing(opening){
+ const swing=opening.swing??'left-inward';
+ return {hingeAtEnd:swing.startsWith('right'),side:swing.endsWith('inward')?1:-1};
+}
 export function wallSegments(wall){
   const length=wallLength(wall);let cursor=0;const result=[];
   for(const opening of [...wall.openings].sort((a,b)=>a.position-b.position)){
@@ -86,7 +96,8 @@ export function validateProject(value){
  for(const f of value.floors){
   id(f.id);if(!str(f.name)||!num(f.elevation,-100,200)||!num(f.height,1,15)||!Array.isArray(f.walls)||f.walls.length>2000||!Array.isArray(f.slabs)||f.slabs.length>200||!Array.isArray(f.rooms)||f.rooms.length>500||!Array.isArray(f.dimensions)||f.dimensions.length>1000)fail();
   for(const w of f.walls){id(w.id);if(w.kind!=='wall'||!str(w.name)||!str(w.material)||!point(w.a)||!point(w.b)||!num(wallLength(w),0.2,100)||!num(w.thickness,0.05,1.5)||!num(w.height,1,15)||!Array.isArray(w.openings)||w.openings.length>100)fail();
-   for(const o of w.openings){id(o.id);if(!['door','doorway','window'].includes(o.kind)||!str(o.name)||!num(o.position,0,100)||!num(o.width,0.3,10)||!num(o.height,0.3,15)||!num(o.sill,0,15)||!canPlaceOpening(w,o,o.id))fail();}
+   for(const o of w.openings){id(o.id);if(!['door','doorway','window'].includes(o.kind)||!str(o.name)||!num(o.position,0,100)||!num(o.width,0.3,10)||!num(o.height,0.3,15)||!num(o.sill,0,15)||!canPlaceOpening(w,o,o.id)
+    ||o.swing!==undefined&&!Object.hasOwn(DOOR_SWINGS,o.swing)||o.openAngle!==undefined&&!num(o.openAngle,0,90))fail();}
   }
   for(const s of f.slabs){id(s.id);if(s.kind!=='slab'||!str(s.name)||!str(s.material)||!num(s.thickness,0.05,1.5)||!Array.isArray(s.points)||s.points.length<3||s.points.length>200||!s.points.every(point)||polygonArea(s.points)<0.1||!isSimplePolygon(s.points)||!num(s.rotation??0,-360,360))fail();}
   for(const r of f.rooms){id(r.id);if(r.kind!=='room'||!str(r.name)||!num(r.x)||!num(r.y)||!num(r.w,0.1,100)||!num(r.h,0.1,100)||!num(r.rotation??0,-360,360))fail();}

@@ -1,7 +1,7 @@
 import {clone,isFoundationFloor,uid,validateProject} from './model.js';
-import {foundationClearances,foundationLayout,FOUNDATION_STANDARD} from './foundation-layout.js';
+import {bearingWallFoundationLayout,foundationClearances,foundationLayout,FOUNDATION_STANDARD} from './foundation-layout.js';
 import {planBounds,renderPlan} from './plan.js';
-import {isRoundStructure} from './structures.js';
+import {isRoundStructure,STRUCTURE_TYPES} from './structures.js';
 
 const steps=['Контур','Отметки','Размеры','Проверка'];
 const drafts=new Map();
@@ -65,6 +65,94 @@ function previewImage(level,elements,dark){
  const dots=elements.filter(isRoundStructure).map(({x,y})=>`<circle cx="${x}" cy="${y}" r="${Math.max(bounds.w,bounds.h)*.006}" fill="${dark?'#9ebcff':'#215ac6'}"/>`).join('');
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}">${content}${dots}</svg>`;
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+}
+
+export function openBearingFoundationWizard({dialog,show,project,level,target,dark,onCreate}){
+ const length=(name,label,value)=>field(name,label,{value:Math.round(value*1000),min:1});
+ const {screwPile,pile,pileCap,rim,beam}=STRUCTURE_TYPES;
+ const blade=screwPile.sizes,cap=pileCap.sizes,binding=rim.sizes;
+ show(`<form id="bearing-foundation-form" class="floor-form">
+  <p id="bearing-location"></p>
+  <div class="foundation-scroll">
+   ${fields('Сваи',`
+    <div><label for="bearing-type">Тип свай</label><select id="bearing-type" name="type"><option value="screwPile">Винтовые</option><option value="pile">Бетонные</option></select></div>
+    ${length('maxSpacing','Максимальный шаг, мм',1.5)}
+    ${length('foundationHeight','Длина сваи, мм',blade.height)}
+    ${length('diameter','Диаметр ствола, мм',blade.diameter)}
+   `)}
+   ${fields('Лопасть',length('bladeDiameter','Диаметр, мм',blade.bladeDiameter)+length('bladeThickness','Толщина, мм',blade.bladeThickness)+length('bladePitch','Шаг витка, мм',blade.bladePitch),'blade')}
+   <label class="foundation-check"><input name="withCaps" type="checkbox" checked> Установить оголовки</label>
+   ${fields('Оголовки',`
+    ${length('capWidth','Ширина, мм',cap.w)}
+    ${length('capDepth','Длина, мм',cap.d)}
+    ${length('capHeight','Толщина, мм',cap.height)}
+    <div><label for="bearing-holes">Количество отверстий</label><select id="bearing-holes" name="holeCount">${[0,2,4,8].map(n=>`<option value="${n}" ${n===cap.holeCount?'selected':''}>${n}</option>`).join('')}</select></div>
+    ${length('holeDiameter','Диаметр отверстия, мм',cap.holeDiameter)}
+    ${length('holeInset','От края до центра, мм',cap.holeInset)}
+   `,'caps')}
+   ${fields('Обвязка',`
+    <div><label for="bearing-member">Тип</label><select id="bearing-member" name="member"><option value="rim">Три доски</option><option value="beam">Цельная балка</option></select></div>
+    ${length('rimWidth','Общая ширина, мм',binding.thickness)}
+    ${length('rimHeight','Высота, мм',binding.height)}
+   `)}
+   <p id="foundation-result" class="foundation-result" role="status" hidden></p>
+   <div id="foundation-preview" hidden><img alt="План раскладки свай и обвязки"><dl class="foundation-counts"></dl></div>
+  </div>
+  <div class="modal-actions foundation-actions">
+   <button class="button" type="submit">Показать схему</button>
+   <button class="button primary" type="submit" id="bearing-apply" disabled>Создать в модели</button>
+  </div>
+ </form>`);
+ dialog.classList.add('foundation-dialog');
+ dialog.querySelector('#bearing-location').textContent=`Несущие стены — ${level.name} (${level.walls.filter(w=>w.loadBearing).length}). Размещение — ${target.name}. Верх обвязки совпадёт с низом стен.`;
+ const form=dialog.querySelector('form'),input=name=>form.elements.namedItem(name);
+ const result=form.querySelector('#foundation-result'),preview=form.querySelector('#foundation-preview'),apply=form.querySelector('#bearing-apply');
+ const lengths=['maxSpacing','foundationHeight','diameter','bladeDiameter','bladeThickness','bladePitch','capWidth','capDepth','capHeight','holeDiameter','holeInset','rimWidth','rimHeight'];
+ const defaults=(name,value)=>{const control=input(name);if(control.value===control.defaultValue){control.defaultValue=Math.round(value*1000);control.value=control.defaultValue;}};
+ function update(){
+  const screw=input('type').value==='screwPile',caps=input('withCaps').checked,holes=caps&&Number(input('holeCount').value)>0;
+  for(const [name,shown] of [['blade',screw],['caps',caps]]){
+   const group=form.querySelector(`[data-foundation-group="${name}"]`);group.hidden=group.disabled=!shown;
+  }
+  for(const name of ['holeDiameter','holeInset']){input(name).disabled=!holes;input(name).parentElement.hidden=!holes;}
+  prepared=null;apply.disabled=true;result.hidden=preview.hidden=true;
+ }
+ let prepared=null;
+ form.oninput=update;
+ form.onchange=event=>{
+  if(event.target===input('type')){
+   const sizes=STRUCTURE_TYPES[input('type').value].sizes;
+   defaults('diameter',sizes.diameter);defaults('foundationHeight',sizes.height);
+  }
+  if(event.target===input('member')){
+   const sizes=input('member').value==='rim'?binding:beam.sizes;
+   defaults('rimWidth',sizes.thickness);defaults('rimHeight',sizes.height);
+  }
+  update();
+ };
+ form.onsubmit=event=>{
+  event.preventDefault();
+  if(event.submitter===apply){if(prepared)onCreate(prepared);return;}
+  result.hidden=false;
+  try{
+   const settings=Object.fromEntries(lengths.map(name=>[name,input(name).valueAsNumber/1000]));
+   Object.assign(settings,{type:input('type').value,member:input('member').value,withCaps:input('withCaps').checked,holeCount:Number(input('holeCount').value)});
+   const layout=bearingWallFoundationLayout(level,settings,()=>uid('АФ'),target);
+   const candidate=clone(project);
+   candidate.floors.find(f=>f.id===target.id).structures.push(...clone(layout.elements));
+   validateProject(candidate);
+   preview.querySelector('img').src=previewImage(target,layout.elements,dark);
+   const counts=[['Сваи',layout.piles],['Оголовки',layout.caps],['Участки обвязки',layout.beams],['Наибольший шаг',mm(layout.maxSpan)]];
+   preview.querySelector('dl').innerHTML=counts.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+   result.textContent='Схема готова. Проверьте раскладку перед созданием.';
+   result.dataset.state='ok';preview.hidden=false;prepared=layout.elements;apply.disabled=false;
+   result.scrollIntoView({block:'nearest'});
+  }catch(error){
+   result.textContent=error.message;result.dataset.state='error';preview.hidden=true;prepared=null;apply.disabled=true;
+   result.scrollIntoView({block:'nearest'});
+  }
+ };
+ update();
 }
 
 export function openFoundationWizard({dialog,show,project,level,target,wallIds,dark,onCreate}){

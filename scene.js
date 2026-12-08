@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {isFoundationFloor,openingSpan,wallBlocks,wallLength} from './model.js';
+import {doorSwing,isFoundationFloor,openingSpan,wallBlocks,wallLength,wallSegments} from './model.js';
 import {buildFurniture} from './furniture-scene.js';
 import {elementFrame,framePoint,elementAxes,transformHandles,groupRotation} from './transforms.js';
 import {axisElements,elementVisible,extendSelection,selectionBounds,showSelectionBox} from './selection.js';
@@ -18,7 +18,7 @@ import {holeVolumes} from './hole-display.js';
 import {componentGeometries} from './assembly.js';
 import {boardGeometry} from './board-mounts.js';
 import {VIEW_PRESETS,cameraStep,projectView,unprojectView} from './views.js';
-import {wallCornerJoins} from './wall-overlaps.js';
+import {wallCornerJoins,wallSegmentCorners} from './wall-overlaps.js';
 export function createScene(container,onSelect,gestures={}){
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
  renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','Редактируемая 3D-модель');container.append(renderer.domElement);
@@ -47,7 +47,11 @@ export function createScene(container,onSelect,gestures={}){
  const apertureHit=new THREE.MeshBasicMaterial({visible:false});
  const apertureOutline=new THREE.LineBasicMaterial({color:0x2164ff});
  const woodSeams=new THREE.LineBasicMaterial({color:0x735639}),plainSeams=new THREE.LineBasicMaterial({color:0x687787});
- const textures=new Map(),surfaceMaterials=new Map(),transparentMaterials=new Map(),sharedMaterials=new Set([selectedMat,frame,glass,plain,plainGlass,apertureHit,apertureOutline,woodSeams,plainSeams]);
+ const outlineLight=new THREE.LineBasicMaterial({color:0x536273}),outlineDark=new THREE.LineBasicMaterial({color:0xb8c9dd});
+ const doorTrim=new THREE.MeshStandardMaterial({color:0x68472e,roughness:.7});
+ const doorPanel=new THREE.MeshStandardMaterial({color:0x916745,roughness:.65});
+ const doorMetal=new THREE.MeshStandardMaterial({color:0xb7bdc3,roughness:.26,metalness:.72});
+ const textures=new Map(),surfaceMaterials=new Map(),transparentMaterials=new Map(),sharedMaterials=new Set([selectedMat,frame,glass,plain,plainGlass,apertureHit,apertureOutline,woodSeams,plainSeams,outlineLight,outlineDark,doorTrim,doorPanel,doorMetal]);
  const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
  function material(name,selected,textured){
   if(!textured)return selected?selectedMat:plain;
@@ -98,14 +102,72 @@ export function createScene(container,onSelect,gestures={}){
  }
  function buildDoor(layer,wall,opening,height,selected,textured){
   const [start,end]=openingSpan(opening),bottom=opening.sill,top=Math.min(bottom+opening.height,height);
-  const jamb=.036,leafTop=bottom+opening.height-jamb;
-  const opacity=elementOpacity(opening),frameMaterial=withOpacity(selected?selectedMat:textured?frame:plain,opacity);
+  const jamb=.032,leafTop=bottom+opening.height-jamb,casing=.048;
+  const opacity=elementOpacity(opening),finish=base=>withOpacity(selected?selectedMat:textured?base:plain,opacity);
+  const frameMaterial=finish(doorTrim);
   for(const [left,right] of [[start,start+jamb],[end-jamb,end]]){
    localBox(layer,wall,left,right,bottom,top,frameMaterial,opening.id);
   }
   localBox(layer,wall,start+jamb,end-jamb,leafTop,top,frameMaterial,opening.id);
-  const leaf=withOpacity(material('Дерево',selected,textured),opacity);
-  localBox(layer,wall,start+jamb+.003,end-jamb-.003,bottom+.008,Math.min(top,leafTop-.003),leaf,opening.id,Math.min(.045,wall.thickness));
+  for(const side of [-1,1]){
+   const offset=side*(wall.thickness/2+.006);
+   localBox(layer,wall,start-casing+jamb,start+jamb,bottom,top,frameMaterial,opening.id,.014,offset);
+   localBox(layer,wall,end-jamb,end+casing-jamb,bottom,top,frameMaterial,opening.id,.014,offset);
+   if(top>leafTop)localBox(layer,wall,start-casing+jamb,end+casing-jamb,leafTop,top,frameMaterial,opening.id,.014,offset);
+  }
+  const {hingeAtEnd,side}=doorSwing(opening),direction=hingeAtEnd?-1:1;
+  const width=opening.width-2*(jamb+.003),depth=Math.min(.042,wall.thickness*.8);
+  const fullHeight=leafTop-bottom-.011,visibleHeight=Math.min(fullHeight,top-bottom-.008);
+  if(visibleHeight<.001)return;
+  const pivot=new THREE.Group(),hinge=framePoint(elementFrame(wall),hingeAtEnd?end-jamb-.003:start+jamb+.003,wall.thickness/2+side*(wall.thickness-depth)/2);
+  pivot.position.set(hinge.x-6,bottom+.008,hinge.y-4.5);
+  pivot.rotation.y=-Math.atan2(wall.b.y-wall.a.y,wall.b.x-wall.a.x)-direction*side*THREE.MathUtils.degToRad(opening.openAngle??0);
+  layer.add(pivot);
+  const wood=withOpacity(material('Дерево',selected,textured),opacity),panel=finish(doorPanel),metal=finish(doorMetal);
+  const part=(x1,x2,y1,y2,d,z,mat)=>{
+   const endY=Math.min(y2,visibleHeight);
+   box(pivot,x2-x1,endY-y1,d,direction*(x1+x2)/2,(y1+endY)/2,z,mat,opening.id);
+  };
+  const stile=Math.min(.105,width*.22),rail=Math.min(.11,fullHeight*.16);
+  part(0,width,0,fullHeight,depth-.008,0,panel);
+  for(const [x1,x2] of [[0,stile],[width-stile,width]])part(x1,x2,0,fullHeight,depth,0,wood);
+  for(const [y1,y2] of [[0,rail],[fullHeight*.49,fullHeight*.49+rail*.6],[fullHeight-rail,fullHeight]]){
+   part(stile,width-stile,y1,y2,depth,0,wood);
+  }
+  const handleY=Math.min(1,fullHeight*.55),latch=width-stile*.6;
+  for(const face of [-1,1]){
+   part(latch-.018,latch+.018,handleY-.046,handleY+.046,.009,face*(depth/2+.0045),metal);
+   part(latch-.012,latch+.012,handleY-.012,handleY+.012,.044,face*(depth/2+.022),metal);
+   part(latch-Math.min(.1,width*.28),latch+.012,handleY-.009,handleY+.009,.017,face*(depth/2+.043),metal);
+  }
+  for(const fraction of [.14,.82])part(-.008,.012,fullHeight*fraction-.029,fullHeight*fraction+.029,.019,side*(depth/2+.008),metal);
+ }
+ function buildWallContour(layer,wall,height,join,mat){
+  const points=[],frame=elementFrame(wall),length=frame.w;
+  const edge=(a,y,b,end=y)=>points.push(new THREE.Vector3(a.x-6,y,a.y-4.5),new THREE.Vector3(b.x-6,end,b.y-4.5));
+  const span=(start,end,y)=>{
+   const [a,b,c,d]=wallSegmentCorners(frame,start,end,join,true);
+   edge(a,y,b);edge(d,y,c);
+  };
+  const [a,b,c,d]=wallSegmentCorners(frame,0,length,join,true);
+  for(const p of [a,b,c,d])edge(p,0,p,height);
+  for(const y of [0,height]){edge(a,y,d);edge(b,y,c);}
+  for(const [start,end] of wallSegments(wall)){span(start,end,0);span(start,end,height);}
+  for(const opening of wall.openings){
+   const [start,end]=openingSpan(opening),sill=opening.sill,head=sill+opening.height;
+   if(sill>0)span(start,end,0);
+   if(sill>=height||head<height)span(start,end,height);
+   if(sill>=height)continue;
+   for(const x of [start,end]){
+    const left=framePoint(frame,x,0),right=framePoint(frame,x,frame.h),top=Math.min(height,head);
+    for(const p of [left,right])edge(p,sill,p,top);
+    edge(left,sill,right);edge(left,top,right);
+   }
+   if(sill>0)span(start,end,sill);
+   if(head<height)span(start,end,head);
+  }
+  const outline=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),mat);
+  outline.raycast=()=>{};layer.add(outline);
  }
  function buildEmptyDoorway(layer,wall,opening,height,selected){
   const [start,end]=openingSpan(opening);
@@ -203,6 +265,7 @@ export function createScene(container,onSelect,gestures={}){
  }
  function buildLevel(layer,floor,ids,opts,annotate){
   const heightLimit=1.15,textured=opts.textures!==false;
+  const contour=opts.dark?outlineDark:outlineLight;
   for(const slab of floor.slabs){const target=tiltedLayer(layer,slab),mat=elementMaterial(slab,ids.has(slab.id),textured);if(slab.drillHoles?.length)buildDrilled(target,slab,mat,floor.structures);else extrudedPlate(target,slab.points,slab.thickness,slab.baseElevation||0,mat,slab.id);}
   if(opts.holeXray)for(const hole of holeVolumes({...floor,elevation:0})){
    const vertices=[],add=(a,b)=>vertices.push(new THREE.Vector3(a.x-6,a.z,a.y-4.5),new THREE.Vector3(b.x-6,b.z,b.y-4.5));
@@ -238,8 +301,9 @@ export function createScene(container,onSelect,gestures={}){
       uv.setXY(i,(i<20?1:-1)*position,(bottom+top)/2+vertices.getY(i));
      }
     }
-    if(selected&&wall.transparency)mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry),apertureOutline));
+    if(mat.opacity===0)mesh.userData.wallContour=true;
    }
+   if(mat.opacity===0)buildWallContour(wallLayer,wall,h,join,selected?apertureOutline:contour);
    for(const o of wall.openings){
     if(o.hidden)continue;
     if(o.sill>=h)continue;
@@ -258,11 +322,16 @@ export function createScene(container,onSelect,gestures={}){
    }
   }
   for(const item of floor.furniture){
-   const raised=new THREE.Group(),base=ids.has(item.id)?selectedMat:textured?null:plain;
+   const raised=new THREE.Group(),base=ids.has(item.id)?selectedMat:textured&&elementOpacity(item)?null:plain;
    raised.position.y=item.baseElevation||0;
    tiltedLayer(layer,item).add(raised);
    buildFurniture(THREE,raised,item,base&&withOpacity(base,elementOpacity(item)));
   }
+  layer.traverse(mesh=>{
+   if(!mesh.isMesh||mesh.material.opacity!==0||mesh.userData.wallContour)return;
+   const outline=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry,28),ids.has(mesh.userData.elementId)?apertureOutline:contour);
+   outline.raycast=()=>{};mesh.add(outline);
+  });
   if(!annotate)return;
   for(const guide of floor.construction||[]){
    const color=ids.has(guide.id)?0x2164ff:0xbb7c31;

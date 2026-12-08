@@ -1,4 +1,4 @@
-import {buildingFloor,clone,createDemo,createEmptyProject,foundationFloor,isFoundationFloor,newFloor,wallLength,uid,projectPoint,canPlaceOpening,polygonArea,validateProject} from './model.js';
+import {buildingFloor,clone,createDemo,createEmptyProject,foundationFloor,isFoundationFloor,newFloor,wallLength,uid,projectPoint,canPlaceOpening,polygonArea,validateProject,DOOR_SWINGS} from './model.js';
 import {renderPlan,exportSVG,planBounds} from './plan.js';
 import {hydrateIcons} from './icons.js';
 import {findElement,listElements,elementPosition,translateElement,translateSelection,detachFixings,makeFurniture,setOpeningDoor,moveSelectionToFloor,FLOOR_COLLECTIONS,FURNITURE_TYPES,assemblySelection} from './elements.js';
@@ -13,7 +13,7 @@ import {STRUCTURE_TYPES,isStructure,isRoundStructure,isPileCap,linkedPileSelecti
 import {endpointAtLength,rulerTicks,segmentMeasurement} from './measurements.js';
 import {canTiltElement,setElementTilt,tiltFields} from './spatial.js';
 import {GUIDE_STYLES} from './construction-guides.js';
-import {openFoundationWizard} from './foundation-wizard.js';
+import {openBearingFoundationWizard,openFoundationWizard} from './foundation-wizard.js';
 import {pileAreaPoints} from './pile-layout.js';
 import {snapToGrid,validGridStep} from './grid.js';
 import {isFastener,isRingFastener,capHoles,capHoleSettings} from './hardware.js';
@@ -24,7 +24,7 @@ import {viewSnapSet,snapViewTranslation} from './view-snapping.js';
 import {createViewCube} from './view-cube.js';
 import {autoPlaceOnSurface,seatOnSurface,canSurfacePlace,canFixPart,partCapContacts,createPartFixings,distributeDrilling} from './assembly.js';
 import {commonProperties,applyBulkProperty} from './bulk-properties.js';
-import {ELEMENT_GROUPS,canSetTransparency,isElementShown,setGroupVisibility,visibleFloor} from './visibility.js';
+import {ELEMENT_GROUPS,canSetTransparency,isTransparent,isElementShown,setGroupVisibility,visibleFloor} from './visibility.js';
 import {buildEstimate,estimateCSV} from './estimate.js';
 import {rimBoardSegments} from './structures.js';
 
@@ -336,7 +336,7 @@ function renderGroupInspector(node){
 function transparencySection(value,group=false){
  const id=group?'group-transparency':'property-transparency',attribute=group?'data-group-property':'data-property';
  return `<section class="property-section transparency-section">${sectionTitle('Отображение')}<div class="property-row">
-  <label for="${id}">Прозрачность</label><div class="input-unit"><input id="${id}" ${attribute}="transparency" type="number" min="0" max="100" step="1" value="${value??''}" placeholder="Разные"><span>%</span></div>
+  <label for="${id}">Только контур</label><div class="group-flag">${value===null?'<span class="value-muted" id="group-transparency-state">Разные</span>':''}<input class="toggle" id="${id}" ${attribute}="transparency" type="checkbox" ${value?'checked':''} ${value===null?'aria-describedby="group-transparency-state"':''}></div>
  </div></section>`;
 }
 function transferSelection(floorIdTarget){
@@ -362,7 +362,7 @@ function renderInspector(){
  const {element:e,host}=item,kind=elementIcon(e),cap=isRoundStructure(e)?pileCapFor(floor(),e.id):null;
  const tabs=[['geometry','Размеры'],['position','Положение']];
  let body=`<div class="element-title"><i data-icon="${kind}"></i><div><strong>${escapeHTML(e.name)}</strong><small>${escapeHTML(e.id.length>18?e.id.slice(0,14)+'…':e.id)}</small></div></div>
- ${canSetTransparency(e)?transparencySection(e.transparency??0):''}
+ ${canSetTransparency(e)?transparencySection(isTransparent(e)):''}
  <div class="inspector-tabs" role="group" aria-label="Разделы свойств">${tabs.map(([key,label])=>`<button type="button" data-inspector-tab="${key}" aria-pressed="${inspectorTab===key}">${label}</button>`).join('')}</div>
  <section class="property-section" ${inspectorTab==='geometry'?'':'hidden'}>`;
  if(e.kind==='wall')body+=propertyInput('thickness','Толщина',Math.round(e.thickness*1000),{min:50,max:1500})+propertyInput('height','Высота',Math.round(e.height*1000),{min:1000,max:15000})+propertyInput('length','Длина',Math.round(wallLength(e)*1000),{min:200,max:100000});
@@ -382,6 +382,13 @@ function renderInspector(){
  else if(e.kind==='dimension')body+=`<div class="property-row"><span class="field-label">Длина</span><span class="value-muted">${fmt(wallLength(e)*1000)} мм</span></div>`+propertyInput('offset','Отступ',Math.round(e.offset*1000),{min:-100000,max:100000});
  if(['wall','slab'].includes(e.kind)||isStructure(e)){const materials=[...new Set([e.material,...materialNames])];body+=`<div class="property-row"><label for="property-material">Материал</label><select id="property-material" data-property="material">${materials.map(m=>`<option ${m===e.material?'selected':''}>${escapeHTML(m)}</option>`).join('')}</select></div>`;}
  body+=host?`<div class="property-row"><span class="field-label">Этаж стены</span><span class="value-muted">${escapeHTML(floor().name)}</span></div>`:`<div class="property-row"><label for="property-floorId">Этаж</label><select id="property-floorId" data-property="floorId">${floorOptions()}</select></div>`;
+ if(e.kind==='door'){
+  body+=`<div class="door-properties">
+   <label for="property-swing">Направление открывания</label>
+   <select id="property-swing" data-property="swing">${Object.entries(DOOR_SWINGS).map(([key,label])=>`<option value="${key}" ${key===(e.swing??'left-inward')?'selected':''}>${label}</option>`).join('')}</select>
+   ${propertyInput('openAngle','Угол открытия в 3D',e.openAngle??0,{min:0,max:90,step:1,unit:'°'})}
+  </div>`;
+ }
  if(e.kind==='doorway'||e.kind==='door'){
   const empty=e.kind==='doorway';
   body+=`<button type="button" class="button ${empty?'primary':''} opening-action" id="door-fill-action"><i data-icon="${empty?'door':'doorway'}"></i>${empty?'Вставить дверь':'Вынуть дверь'}</button>`;
@@ -444,12 +451,12 @@ function updateProperty(input){
   transferSelection(input.value);
   return;
  }
- const tilt=tiltFields.includes(key),degrees=key==='angle'||tilt,percent=key==='transparency';
- const value=key==='holeCount'?Number(input.value):input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber/(degrees||percent||key==='divisions'?1:1000):input.value.trim();
+ const tilt=tiltFields.includes(key),degrees=key==='angle'||key==='openAngle'||tilt;
+ const value=key==='transparency'?100*Number(input.checked):key==='holeCount'?Number(input.value):input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber/(degrees||key==='divisions'?1:1000):input.value.trim();
  mutate(()=>{const {element:e,host}=item;
   if(typeof value==='number'){
    if(!Number.isFinite(value))throw new Error('Введите корректное число.');
-   if(input.validity.rangeUnderflow||input.validity.rangeOverflow)throw new Error(`Допустимый диапазон — от ${input.min} до ${input.max} ${degrees?'°':percent?'%':key==='divisions'?'шт.':'мм'}.`);
+   if(input.validity.rangeUnderflow||input.validity.rangeOverflow)throw new Error(`Допустимый диапазон — от ${input.min} до ${input.max} ${degrees?'°':key==='divisions'?'шт.':'мм'}.`);
   }
   if(['elevation','baseElevation','x','y','angle','tiltX','tiltY'].includes(key))detachFixings(floor(),e.id);
   if(e.mounts&&['elevation','length','x','y','tiltX','tiltY'].includes(key))delete e.mounts;
@@ -1002,13 +1009,14 @@ function chooseStructure(category,cap){
  const options=Object.entries(STRUCTURE_TYPES).filter(([,spec])=>spec.kind===category&&(!cap?.fixPart||spec.sizes.headHeight));
  const methods={round:'По точке',rect:'По точке',fastener:'По точке · Размеры в свойствах',line:'По двум точкам',contour:'По контуру'};
  modal(category==='foundation'?'Фундаменты':category==='fastener'?cap?'Крепёж в отверстия оголовка':'Крепёж':'Каркас перекрытия',`<div class="structure-picker">
-  ${category==='foundation'?`<button type="button" id="auto-foundation-button"><i data-icon="foundation"></i><span><strong>Фундамент и обвязка по расчёту</strong><small>Автоматическая раскладка · СП 352.1325800.2017</small></span></button><button type="button" id="pile-area-button"><i data-icon="pile"></i><span><strong>Сваи по области</strong><small>Края и деление пополам · шаг ${fmt(pileSpacing*1000)} мм</small></span></button>`:''}
+  ${category==='foundation'?`<button type="button" id="bearing-foundation-button"><i data-icon="foundation"></i><span><strong>Под несущими стенами</strong><small>Сваи, оголовки и обвязка по модели</small></span></button><button type="button" id="auto-foundation-button"><i data-icon="foundation"></i><span><strong>Фундамент и обвязка по расчёту</strong><small>Автоматическая раскладка · СП 352.1325800.2017</small></span></button><button type="button" id="pile-area-button"><i data-icon="pile"></i><span><strong>Сваи по области</strong><small>Края и деление пополам · шаг ${fmt(pileSpacing*1000)} мм</small></span></button>`:''}
   ${options.map(([type,spec])=>`<button type="button" data-structure="${type}">
    <i data-icon="${spec.icon}"></i><span><strong>${spec.name}</strong><small>${spec.kind==='fastener'?'Ø'+fmt(spec.sizes.diameter*1000,2)+' × '+fmt(spec.sizes.height*1000,2)+' мм · ':type==='rim'?'3 доски 200 × 50 мм · ':type==='rimBoard'?'Доска 200 × 50 мм · ':''}${cap?.fixPart?'В соединение · длина по толщине деталей':methods[spec.shape]}</small></span>
   </button>`).join('')}
  </div>`);
  if($('pile-area-button'))$('pile-area-button').onclick=choosePileArea;
- if($('auto-foundation-button'))$('auto-foundation-button').onclick=chooseAutoFoundation;
+ if($('bearing-foundation-button'))$('bearing-foundation-button').onclick=()=>chooseAutoFoundation(true);
+ if($('auto-foundation-button'))$('auto-foundation-button').onclick=()=>chooseAutoFoundation(false);
  $$('[data-structure]').forEach(button=>button.onclick=()=>{
   if(cap){installCapFasteners(cap,button.dataset.structure);return;}
   structureType=button.dataset.structure;inspectorTab='geometry';$('modal').close();
@@ -1016,10 +1024,11 @@ function chooseStructure(category,cap){
   setTool('structure');
  });
 }
-function chooseAutoFoundation(){
+function chooseAutoFoundation(underWalls){
  const dialog=$('modal'),level=buildingFloor(project),target=foundationFloor(project);
  dialog.close();
- openFoundationWizard({dialog,show:content=>modal('Фундамент и обвязка',content),project,level,target,wallIds:[...selectedIds],dark:preferences.dark,
+ const open=underWalls?openBearingFoundationWizard:openFoundationWizard;
+ open({dialog,show:content=>modal(underWalls?'Под несущими стенами':'Фундамент и обвязка',content),project,level,target,wallIds:[...selectedIds],dark:preferences.dark,
   onCreate:elements=>{
    if(!mutate(()=>{target.structures.push(...elements);floorId=target.id;setSelection([]);},'Фундамент и обвязка созданы'))return false;
    dialog.close();setTool('select');fitPlan();scene?.reset();

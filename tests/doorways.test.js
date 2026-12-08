@@ -39,11 +39,33 @@ test('installing and removing the door leaves the cut and opening ID intact',()=
  assert.equal(opening.name,'Дверь');
  assert.deepEqual(wallBlocks(wall),blocks);
  const withDoor=validateProject(JSON.parse(JSON.stringify(project))).floors[0];
- assert.match(renderPlan(withDoor).content,/data-opening-kind="door"[^>]*><rect[^>]*\/><path/);
+ assert.match(renderPlan(withDoor).content,/data-opening-kind="door"[^>]*>[^]*?<path[^>]*A1\.437/);
  assert.equal(setOpeningDoor(opening,false),true);
  assert.equal(opening.id,'opening');
  assert.deepEqual(wallBlocks(wall),blocks);
  assert.equal(renderPlan(floor).content,before);
+});
+
+test('all four door directions mirror the plan symbol and save the 3D opening angle',()=>{
+ const {project,floor,opening}=fixture();
+ setOpeningDoor(opening,true);
+ const arcs={
+  'left-inward':'M1.2815 1.437A1.437 1.437 0 0 0 2.7185 0',
+  'right-inward':'M2.7185 1.437A1.437 1.437 0 0 1 1.2815 0',
+  'left-outward':'M1.2815 -1.437A1.437 1.437 0 0 1 2.7185 0',
+  'right-outward':'M2.7185 -1.437A1.437 1.437 0 0 0 1.2815 0'
+ };
+ assert.ok(renderPlan(floor).content.includes(arcs['left-inward']));
+ for(const [swing,arc] of Object.entries(arcs)){
+  Object.assign(opening,{swing,openAngle:45});
+  const saved=validateProject(JSON.parse(JSON.stringify(project))).floors[0];
+  assert.equal(saved.walls[0].openings[0].openAngle,45);
+  assert.ok(renderPlan(saved).content.includes(arc));
+ }
+ opening.openAngle=91;
+ assert.throws(()=>validateProject(project));
+ opening.openAngle=90;opening.swing='invalid';
+ assert.throws(()=>validateProject(project));
 });
 
 test('white surfaces remove material fills from the plan and SVG without changing the project',()=>{

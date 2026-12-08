@@ -1,3 +1,5 @@
+import {elementOpacity} from './visibility.js';
+
 const rect=(x,y,w,h,attrs='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" ${attrs}/>`;
 const path=d=>`<path d="${d}"/>`;
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -15,5 +17,6 @@ export function furniturePlan(items,selectedIds){return items.map(e=>{
  else if(type==='washer')detail=`<circle cx="${w/2}" cy="${d/2}" r="${Math.min(w,d)*.34}"/>`;
  else if(type==='toilet')detail=rect(.05,.05,w-.1,d*.3,'rx=".04"')+`<ellipse cx="${w/2}" cy="${d*.65}" rx="${w*.4}" ry="${d*.3}"/>`;
  const fill=type==='plant'||type==='rug'?'none':'var(--furniture-fill)';
- return `<g transform="translate(${e.x} ${e.y}) rotate(${e.rotation})" data-element="${esc(e.id)}" class="movable-element" stroke="${selected?'#2164ff':'var(--furniture-stroke)'}" stroke-width="${selected?.03:.014}" fill="none">${rect(0,0,w,d,`rx=".04" fill="${fill}" ${type==='rug'?'stroke-dasharray=".035 .04"':''}`)}${detail}${rect(-.035,-.035,w+.07,d+.07,'fill="transparent" stroke="none"')}${selected?rect(-.07,-.07,w+.14,d+.14,'fill="none" stroke="#2164ff" stroke-dasharray=".08 .05"'):''}</g>`;
+ const opacity=elementOpacity(e);
+ return `<g transform="translate(${e.x} ${e.y}) rotate(${e.rotation})" data-element="${esc(e.id)}" class="movable-element" stroke="${selected?'#2164ff':'var(--furniture-stroke)'}" stroke-width="${selected?.03:.014}" fill="none" fill-opacity="${opacity}">${rect(0,0,w,d,`rx=".04" fill="${fill}" ${type==='rug'?'stroke-dasharray=".035 .04"':''}`)}<g stroke-opacity="${opacity}">${detail}</g>${rect(-.035,-.035,w+.07,d+.07,'fill="transparent" stroke="none"')}${selected?rect(-.07,-.07,w+.14,d+.14,'fill="none" stroke="#2164ff" stroke-dasharray=".08 .05"'):''}</g>`;
 }).join('');}

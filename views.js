@@ -1,4 +1,4 @@
-import {visibleFloor} from './visibility.js';
+import {elementOpacity,visibleFloor} from './visibility.js';
 import {INTERSECTION_ROLE} from './snapping.js';
 import {intersectionMark} from './editor-overlay.js';
 import {elementFootprint,elementFrame} from './transforms.js';
@@ -106,7 +106,7 @@ export function renderOrthographic(floors,view,{selectedIds=new Set(),unit=.02,d
  if(grid)svg+='<rect x="-10000" y="-10000" width="20000" height="20000" fill="url(#elevation-grid)"/>';
  for(const floor of floors)for(const {element:e,parts} of projectedElements(floor,view)){
   const selected=selectedIds.has(e.id),spec=materialSpec(e.material||'Дерево'),fill=selected?'#9cbaff':textures?`url(#material-${spec.id})`:'#fff';
-  const opacity=e.kind==='wall'?1-(e.transparency??0)/100:1;
+  const opacity=elementOpacity(e);
   const attrs=`fill="${fill}" fill-opacity="${opacity}" stroke="${selected?'#2164ff':dark?'#bbc8d9':'#667282'}" stroke-width="${selected?2:1}" vector-effect="non-scaling-stroke"`;
   const holes=view==='bottom'?(isPileCap(e)?capHoles(e):e.drillHoles?.length||e.type==='rimBoard'?componentHoles(e,floor.sourceStructures||floor.structures).filter(h=>Math.abs(h.bottom-verticalRange(e)[0])<1e-6):isRingFastener(e)?[{x:e.x,y:e.y,radius:e.diameter/2}]:[]):[];
   const voids=points=>holes.filter(p=>pointInside({x:p.x,y:-p.y},points,p.radius*.999)).map(p=>`M${p.x+p.radius} ${-p.y}a${p.radius} ${p.radius} 0 1 0 ${-2*p.radius} 0a${p.radius} ${p.radius} 0 1 0 ${2*p.radius} 0Z`).join('');

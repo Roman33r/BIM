@@ -56,7 +56,7 @@ export function capGeometry(THREE,e){
 export function fastenerObject(THREE,e,material){
  const family=fastenerFamily(e),spec=FASTENER_TYPES[e.type];
  const group=new THREE.Group(),radius=e.diameter/2,headRadius=e.headDiameter/2;
- const add=(geometry,y)=>{const mesh=new THREE.Mesh(geometry,material);mesh.position.y=y;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.elementId=e.id;group.add(mesh);return mesh;};
+ const add=(geometry,y)=>{const mesh=new THREE.Mesh(geometry,material);mesh.position.y=y;mesh.castShadow=material.opacity===1;mesh.receiveShadow=true;mesh.userData.elementId=e.id;group.add(mesh);return mesh;};
  if(isRingFastener(e)){
   const shape=new THREE.Shape();
   if(e.type==='nut'){
@@ -81,7 +81,7 @@ export function fastenerObject(THREE,e,material){
  }
  if(family==='screw'){
   const y=e.headHeight+5e-8,half=headRadius*.62,vertices=[-half,y,0,half,y,0,0,y,-half,0,y,half];
-  const line=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(vertices,3)),new THREE.LineBasicMaterial({color:0x344257}));group.add(line);
+  const line=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(vertices,3)),new THREE.LineBasicMaterial({color:0x344257,opacity:material.opacity,transparent:material.opacity<1}));group.add(line);
  }
  return group;
 }

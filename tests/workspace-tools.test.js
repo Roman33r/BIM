@@ -44,6 +44,20 @@ test('wall transparency is saved, applies to the whole selection and renders in 
  other.transparency=-1;
  assert.throws(()=>validateProject(project));
 });
+test('transparency also applies to a selection with different solid element types',()=>{
+ const project=createDemo(),floor=project.floors[0];
+ const slab=floor.slabs[0],door=floor.walls[0].openings.find(o=>o.kind==='door'),furniture=floor.furniture[0];
+ const pile=makeStructure('screwPile','opacity-pile',[{x:0,y:0}]);floor.structures.push(pile);
+ const items=[slab,door,furniture,pile];
+ applyBulkProperty(floor,items.map(e=>e.id),'transparency',100);
+ assert.ok(items.every(e=>e.transparency===100));
+ const plan=renderPlan(floor,{textures:false}).content;
+ assert.match(plan,new RegExp(`fill-opacity="0"[^>]*data-element="${slab.id}"`));
+ assert.match(plan,new RegExp(`data-element="${door.id}"[^>]*stroke-opacity="0"`));
+ assert.match(plan,/data-element="opacity-pile"[^>]*>.*?<circle[^>]*fill-opacity="0"/s);
+ assert.match(renderOrthographic([floor],'bottom'),new RegExp(`data-element="${slab.id}"[^>]*>[^>]*fill-opacity="0"`));
+ validateProject(project);
+});
 test('bulk pile properties distinguish mixed values and update only the edited value',()=>{
  const {project,floor}=fixture(),items=floor.structures.map(element=>({element}));items[1].element.height=3;
  assert.equal(commonProperties(items).find(f=>f.key==='height').value,null);

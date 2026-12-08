@@ -1,6 +1,6 @@
 import {openingSpan,wallLength,wallSegments} from './model.js';
 import {furniturePlan} from './furniture-plan.js';
-import {visibleFloor} from './visibility.js';
+import {elementOpacity,visibleFloor} from './visibility.js';
 import {renderHoleXray} from './hole-display.js';
 import {componentHoles,solidBodies,pointInside} from './assembly.js';
 import {verticalRange} from './vertical.js';
@@ -79,12 +79,12 @@ function structureShape(element,attrs='',members=[]){
  return `<polygon points="${coords(elementFootprint(element))}" ${attrs}/>`;
 }
 function structurePlan(element,selected,fill,dark,members=[]){
- const foundation=element.kind==='foundation',stroke=selected?'#2164ff':dark?'#b8c9dd':'#54677c';
- const attrs=`fill="${fill}" fill-opacity="${foundation&&!selected?.72:1}" stroke="${stroke}" stroke-width="${selected?1.9:1.2}"`
+ const foundation=element.kind==='foundation',stroke=selected?'#2164ff':dark?'#b8c9dd':'#54677c',opacity=elementOpacity(element);
+ const attrs=`fill="${fill}" fill-opacity="${opacity*(foundation&&!selected?.72:1)}" stroke="${stroke}" stroke-width="${selected?1.9:1.2}"`
   +(foundation&&!isPileCap(element)?' stroke-dasharray="5 3"':'')+' vector-effect="non-scaling-stroke"';
  let geometry=element.type==='screwPile'
   ?structureShape(element,`fill="transparent" stroke="${stroke}" stroke-dasharray="4 3" stroke-width="${selected?1.9:1.2}" vector-effect="non-scaling-stroke"`)
-   +`<circle cx="${n(element.x)}" cy="${n(element.y)}" r="${n(element.diameter/2)}" fill="${fill}" stroke="${stroke}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`
+   +`<circle cx="${n(element.x)}" cy="${n(element.y)}" r="${n(element.diameter/2)}" fill="${fill}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`
   :structureShape(element,attrs,members);
  if(isFastener(element)){
   const {x,y}=element,r=element.headDiameter*.28,angle=(element.rotation||0)*Math.PI/180;
@@ -166,7 +166,7 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
  const guideBounds=bounds||planBounds(floor,referenceFloors);
  const surfaceFill=material=>textures?`url(#material-${materialSpec(material).id})`:'#fff';
  let content=grid?rect(-10000,-10000,20000,20000,'fill="url(#grid-major)"'):'';
- for(const slab of floor.slabs){const attrs=`fill="${surfaceFill(slab.material)}" fill-opacity="${textures?(dark?.28:.24):1}" stroke="${selectedIds.has(slab.id)?'#2164ff':dark?'#526071':'#b5bec8'}" stroke-width="${selectedIds.has(slab.id)?.045:.015}" data-element="${esc(slab.id)}" class="movable-element"`;content+=slab.drillHoles?.length?structureShape(slab,attrs,floor.structures):`<polygon points="${coords(slab.points)}" ${attrs}/>`;}
+ for(const slab of floor.slabs){const attrs=`fill="${surfaceFill(slab.material)}" fill-opacity="${elementOpacity(slab)*(textures?(dark?.28:.24):1)}" stroke="${selectedIds.has(slab.id)?'#2164ff':dark?'#526071':'#b5bec8'}" stroke-width="${selectedIds.has(slab.id)?.045:.015}" data-element="${esc(slab.id)}" class="movable-element"`;content+=slab.drillHoles?.length?structureShape(slab,attrs,floor.structures):`<polygon points="${coords(slab.points)}" ${attrs}/>`;}
  for(const reference of referenceFloors)content+=floorReference(reference,reference.elevation>=floor.elevation?(dark?'#7ca6e7':'#678acc'):(dark?'#c49bd5':'#a16eb8'));
  const structures=floor.structures||[];
  for(const e of structures)if(e.kind==='foundation'&&!isPileCap(e))content+=structurePlan(e,selectedIds.has(e.id),surfaceFill(e.material),dark);
@@ -191,7 +191,7 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
     +(start===0&&join.start!==undefined?'':trace([corners[3],corners[0]],attrs))
     +(end===l&&join.end!==undefined?'':trace(corners.slice(1,3),attrs));
   }).join('');
-  const opacity=1-(wall.transparency??0)/100;
+  const opacity=elementOpacity(wall);
   content+=shapes(preview?'fill="#2164ff" fill-opacity=".26"':`fill="${fill}" fill-opacity="${opacity}"`);
   if(selected&&opacity>0)content+=shapes(`fill="#2164ff" fill-opacity="${.22*opacity}" pointer-events="none"`);
   const stroke=`fill="none" stroke="${selected||preview?'#2164ff':'var(--wall-line)'}" stroke-width="${selected||preview?.035:.018}"`;
@@ -203,7 +203,7 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
   for(const o of wall.openings){
    if(o.hidden)continue;
    const [x]=openingSpan(o),sel=selectedIds.has(o.id),hitHeight=wall.thickness;
-   content+=`<g data-element="${esc(o.id)}" data-opening-kind="${o.kind}" stroke="${sel?'#2164ff':'var(--furniture-stroke)'}" stroke-width="${sel?.035:.016}" fill="none">${rect(x,-hitHeight/2,o.width,hitHeight,'fill="transparent" stroke="none"')}`;
+   content+=`<g data-element="${esc(o.id)}" data-opening-kind="${o.kind}" stroke="${sel?'#2164ff':'var(--furniture-stroke)'}" stroke-opacity="${sel?1:elementOpacity(o)}" stroke-width="${sel?.035:.016}" fill="none">${rect(x,-hitHeight/2,o.width,hitHeight,'fill="transparent" stroke="none"')}`;
    if(o.kind==='window')content+=path(`M${n(x)} -.045h${n(o.width)}M${n(x)} .045h${n(o.width)}`);
    if(o.kind==='door')content+=path(`M${n(x)} 0v${n(o.width)}M${n(x)} ${n(o.width)}A${n(o.width)} ${n(o.width)} 0 0 0 ${n(x+o.width)} 0`);
    if(o.kind==='doorway'&&sel)content+=rect(x,-wall.thickness/2,o.width,wall.thickness,'stroke-dasharray=".09 .06" pointer-events="none"');

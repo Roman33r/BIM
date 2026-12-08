@@ -24,7 +24,7 @@ import {viewSnapSet,snapViewTranslation} from './view-snapping.js';
 import {createViewCube} from './view-cube.js';
 import {autoPlaceOnSurface,seatOnSurface,canSurfacePlace,canFixPart,partCapContacts,createPartFixings,distributeDrilling} from './assembly.js';
 import {commonProperties,applyBulkProperty} from './bulk-properties.js';
-import {ELEMENT_GROUPS,isElementShown,setGroupVisibility,visibleFloor} from './visibility.js';
+import {ELEMENT_GROUPS,canSetTransparency,isElementShown,setGroupVisibility,visibleFloor} from './visibility.js';
 import {buildEstimate,estimateCSV} from './estimate.js';
 import {rimBoardSegments} from './structures.js';
 
@@ -69,7 +69,7 @@ function refreshScene(){if(view!=='plan')scene?.update(floor(),selectedIds,scene
 function selectMany(ids,extend=false){
  setSelection(extend?[...selectedIds,...ids]:ids);
  editorFeedback={};
- renderPlanView();renderInspector();refreshScene();updateEditButtons();
+ renderPlanView();renderInspector();$('inspector-content').scrollTop=0;refreshScene();updateEditButtons();
 }
 function select(id,extend=false){
  if(extend&&id){const next=new Set(selectedIds);if(next.has(id))next.delete(id);else next.add(id);selectMany(next);}
@@ -279,17 +279,19 @@ function renderGroupInspector(node){
  const items=[...selectedIds].map(id=>findElement(floor(),id)).filter(Boolean);
  const transferable=items.some(item=>!item.host);
  const fields=commonProperties(items);
+ const appearance=fields.find(field=>field.key==='transparency');
  const rotation=groupRotation(floor(),selectedIds);
  const allHaveMaterial=items.every(item=>typeof item.element.material==='string');
  const materials=[...new Set(items.map(item=>item.element.material))];
  node.innerHTML=`<div class="group-selection-header"><i data-icon="cursor"></i><h2>Выбрано объектов: ${items.length}</h2><p>Перетащите любой выбранный объект, чтобы переместить всё выделение.</p></div>
+ ${appearance?transparencySection(appearance.value,true):''}
  <section class="property-section"><h2 class="section-heading">Поворот всей группы</h2>${rotation?`
  <form id="group-rotation-form"><div class="property-row"><label for="group-rotation-angle">На угол</label><div class="input-unit"><input id="group-rotation-angle" type="number" step="any" min="-360" max="360" required placeholder="45"><span>°</span></div></div>
  <button class="button opening-action" type="submit">Повернуть группу</button></form>
  <div class="rotation-controls"><button type="button" class="button" data-group-turn="-90" aria-label="Повернуть группу на −90°">−90°</button><button type="button" class="button" data-group-turn="90" aria-label="Повернуть группу на +90°">+90°</button></div>
  <p class="property-note">Вокруг общего центра, с сохранением расстояний.</p>`:'<p class="property-note">Чтобы повернуть двери или окна, включите их стены в выделение.</p>'}</section>
  <section class="property-section group-fields"><h2 class="section-heading">Общие параметры</h2><p class="property-note">«Разные» означает разные значения. Изменённое поле применяется ко всем выделенным объектам.</p>
- ${fields.map(f=>`<div class="property-row"><label for="group-${f.key}">${escapeHTML(f.label)}</label>${f.type==='checkbox'
+ ${fields.filter(f=>f.key!=='transparency').map(f=>`<div class="property-row"><label for="group-${f.key}">${escapeHTML(f.label)}</label>${f.type==='checkbox'
   ?`<div class="group-flag">${f.value===null?'<span class="value-muted" id="group-loadBearing-state">Разные</span>':''}<input class="toggle" type="checkbox" id="group-${f.key}" data-group-property="${f.key}" ${f.value===null?'aria-describedby="group-loadBearing-state"':''} ${f.value===true?'checked':''}></div>`
   :f.key==='holeCount'?`<select id="group-${f.key}" data-group-property="${f.key}">${f.value===null?'<option value="" selected disabled>Разные</option>':''}${[0,2,4,8].map(n=>`<option value="${n}" ${n===f.value?'selected':''}>${n}</option>`).join('')}</select>`
   :`<div class="input-unit"><input id="group-${f.key}" aria-label="${escapeHTML(f.label)} группы" type="number" step="any" data-group-property="${f.key}" value="${f.value===null?'':Number(f.value.toFixed(2))}" placeholder="Разные"><span>${f.unit}</span></div>`}</div>`).join('')}
@@ -325,6 +327,12 @@ function renderGroupInspector(node){
   mutate(()=>{for(const item of items)item.element.material=event.target.value;},'Материал группы изменён');
  };
 }
+function transparencySection(value,group=false){
+ const id=group?'group-transparency':'property-transparency',attribute=group?'data-group-property':'data-property';
+ return `<section class="property-section transparency-section">${sectionTitle('Отображение')}<div class="property-row">
+  <label for="${id}">Прозрачность</label><div class="input-unit"><input id="${id}" ${attribute}="transparency" type="number" min="0" max="100" step="1" value="${value??''}" placeholder="Разные"><span>%</span></div>
+ </div></section>`;
+}
 function transferSelection(floorIdTarget){
  const current=floor(),target=project.floors.find(level=>level.id===floorIdTarget);
  if(!target||target===current||![...selectedIds].some(id=>{
@@ -347,6 +355,7 @@ function renderInspector(){
  const {element:e,host}=item,kind=elementIcon(e),cap=isRoundStructure(e)?pileCapFor(floor(),e.id):null;
  const tabs=[['geometry','Размеры'],['position','Положение']];
  let body=`<div class="element-title"><i data-icon="${kind}"></i><div><strong>${escapeHTML(e.name)}</strong><small>${escapeHTML(e.id.length>18?e.id.slice(0,14)+'…':e.id)}</small></div></div>
+ ${canSetTransparency(e)?transparencySection(e.transparency??0):''}
  <div class="inspector-tabs" role="group" aria-label="Разделы свойств">${tabs.map(([key,label])=>`<button type="button" data-inspector-tab="${key}" aria-pressed="${inspectorTab===key}">${label}</button>`).join('')}</div>
  <section class="property-section" ${inspectorTab==='geometry'?'':'hidden'}>`;
  if(e.kind==='wall')body+=propertyInput('thickness','Толщина',Math.round(e.thickness*1000),{min:50,max:1500})+propertyInput('height','Высота',Math.round(e.height*1000),{min:1000,max:15000})+propertyInput('length','Длина',Math.round(wallLength(e)*1000),{min:200,max:100000});
@@ -365,7 +374,6 @@ function renderInspector(){
  else if(e.mode==='angle')body+=`<div class="property-row"><span class="field-label">Угол</span><span class="value-muted">${angleLabel(angleValue(e))}</span></div>`+propertyInput('radius','Радиус дуги',Math.round(e.radius*1000),{min:50,max:100000,step:1});
  else if(e.kind==='dimension')body+=`<div class="property-row"><span class="field-label">Длина</span><span class="value-muted">${fmt(wallLength(e)*1000)} мм</span></div>`+propertyInput('offset','Отступ',Math.round(e.offset*1000),{min:-100000,max:100000});
  if(['wall','slab'].includes(e.kind)||isStructure(e)){const materials=[...new Set([e.material,...materialNames])];body+=`<div class="property-row"><label for="property-material">Материал</label><select id="property-material" data-property="material">${materials.map(m=>`<option ${m===e.material?'selected':''}>${escapeHTML(m)}</option>`).join('')}</select></div>`;}
- if(e.kind==='wall')body+=propertyInput('transparency','Прозрачность',e.transparency??0,{min:0,max:100,step:1,unit:'%'});
  body+=host?`<div class="property-row"><span class="field-label">Этаж стены</span><span class="value-muted">${escapeHTML(floor().name)}</span></div>`:`<div class="property-row"><label for="property-floorId">Этаж</label><select id="property-floorId" data-property="floorId">${floorOptions()}</select></div>`;
  if(e.kind==='doorway'||e.kind==='door'){
   const empty=e.kind==='doorway';
@@ -881,7 +889,7 @@ function showNewProject(){modal('Создать проект','<p>Откроет
 function showProjects(){if(!save())return;modal('Мои проекты','<p>Проекты на этом устройстве</p><div id="project-catalog" class="project-catalog"></div><div class="modal-actions"><button class="button primary" id="catalog-new-project"><i data-icon="plus"></i>Новый проект</button></div>');for(const p of [...projects].reverse()){const button=document.createElement('button');button.className='catalog-project'+(p.id===project.id?' active':'');button.innerHTML='<i data-icon="folder"></i><span><strong></strong><small></small></span><i data-icon="chevron"></i>';button.querySelector('strong').textContent=p.name;button.querySelector('small').textContent=p.floors.length+' эт. · '+new Date(p.updatedAt).toLocaleDateString('ru-RU')+(p.id===project.id?' · открыт':'');button.onclick=()=>openWorkspaceProject(p);$('project-catalog').append(button);}$('catalog-new-project').onclick=showNewProject;hydrateIcons($('modal-content'));}
 function undo(){if(!history.length)return;future.push(snapshot());restore(history.pop());}
 function redo(){if(!future.length)return;history.push(snapshot());restore(future.pop());}
-function applyPreferenceButtons(){for(const [id,key] of [['grid-button','grid'],['grid-snap-button','gridSnap'],['labels-button','labels'],['dimensions-button','dimensions'],['snap-button','snap'],['guides-button','guides'],['hole-xray-button','holeXray'],['surface-placement-button','surfacePlacement']]){$(id).classList.toggle('active',preferences[key]);$(id).setAttribute('aria-pressed',String(preferences[key]));} $('axes-button').classList.toggle('active',preferences.axes);syncAxisOptions();}
+function applyPreferenceButtons(){for(const [id,key] of [['grid-button','grid'],['grid-snap-button','gridSnap'],['labels-button','labels'],['dimensions-button','dimensions'],['snap-button','snap'],['guides-button','guides'],['hole-xray-button','holeXray'],['surface-placement-button','surfacePlacement'],['textures-button','textures']]){$(id).classList.toggle('active',preferences[key]);$(id).setAttribute('aria-pressed',String(preferences[key]));} $('axes-button').classList.toggle('active',preferences.axes);syncAxisOptions();}
 function togglePreference(key){preferences[key]=!preferences[key];savePreferences();render();}
 function closeMenus(){
  $('editor-menu').hidden=true;
@@ -1142,6 +1150,7 @@ $('vertical-move-button').onclick=()=>{verticalMode=!verticalMode;$('vertical-mo
 $('raise-button').onclick=()=>nudgeVertical(.05);$('lower-button').onclick=()=>nudgeVertical(-.05);
 $('zoom-in').onclick=()=>zoom(.8);$('zoom-out').onclick=()=>zoom(1.25);$('zoom-fit').onclick=fitPlan;$('scale-button').onclick=fitPlan;$('focus-button').onclick=()=>{fitPlan();scene?.reset();};$('reset-camera').onclick=()=>chooseSceneDirection('orbit');
 for(const [id,key] of [['grid-button','grid'],['grid-snap-button','gridSnap'],['labels-button','labels'],['dimensions-button','dimensions'],['snap-button','snap'],['guides-button','guides'],['hole-xray-button','holeXray'],['surface-placement-button','surfacePlacement']])$(id).onclick=()=>togglePreference(key);
+ $('textures-button').onclick=()=>togglePreference('textures');
 $('sidebar-toggle').onclick=()=>{document.querySelector('.app-shell').classList.toggle('sidebar-hidden');scene?.resize();};
 $('export-button').onclick=()=>menu('export-menu','export-button');$('project-menu-button').onclick=()=>menu('project-menu','project-menu-button');$$('[data-export]').forEach(button=>button.onclick=()=>exportProject(button.dataset.export));
 $('new-project').onclick=showNewProject;$('my-projects').onclick=showProjects;

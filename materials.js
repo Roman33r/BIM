@@ -6,7 +6,11 @@ const MATERIALS=[
  {name:'Сталь',id:'steel',base:'#a0a9b5',dark:'#667181',tile:.8,roughness:.45,metalness:.48,relief:.22}
 ];
 const fallback={id:'other',base:'#a49aa9',dark:'#736a7c',tile:1,roughness:.84};
-const assetURL=(id,map)=>new URL(`./assets/materials/${id}-${map}.webp`,import.meta.url).href;
+const assetURL=(id,map)=>{
+ const moduleURL=new URL(import.meta.url),url=new URL(`./assets/materials/${id}-${map}.webp`,moduleURL);
+ url.search=moduleURL.search;
+ return url.href;
+};
 export const materialNames=MATERIALS.map(spec=>spec.name);
 export function materialSpec(name){return MATERIALS.find(spec=>spec.name===name)||fallback;}
 
@@ -40,24 +44,14 @@ export async function embedMaterialImages(names){
 }
 
 export function createMaterialMaps(THREE,spec,anisotropy,onLoad){
- const loader=new THREE.ImageLoader();
- const makeMap=(kind,color)=>{
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=1;
-  const context=canvas.getContext('2d');
-  context.fillStyle=color;
-  context.fillRect(0,0,1,1);
-  const texture=new THREE.CanvasTexture(canvas);
+ const loader=new THREE.TextureLoader();
+ const makeMap=kind=>{
+  const texture=loader.load(assetURL(spec.id,kind),onLoad);
   if(kind==='color')texture.colorSpace=THREE.SRGBColorSpace;
   texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
   texture.repeat.set(1/spec.tile,1/spec.tile);
   texture.anisotropy=anisotropy;
-  loader.load(assetURL(spec.id,kind),image=>{
-   texture.image=image;
-   texture.needsUpdate=true;
-   onLoad();
-  });
   return texture;
  };
- return {map:makeMap('color',spec.base),normalMap:makeMap('normal','#8080ff')};
+ return {map:makeMap('color'),normalMap:makeMap('normal')};
 }

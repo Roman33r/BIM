@@ -4,6 +4,7 @@ import {capHoleSettings} from './hardware.js';
 import {elementAngle,setElementAngle} from './transforms.js';
 import {canTiltElement,setElementTilt} from './spatial.js';
 import {canMoveVertical,translateVertical} from './vertical.js';
+import {canSetTransparency} from './visibility.js';
 const labels={height:'Высота / длина',thickness:'Толщина / ширина',w:'Ширина',d:'Глубина',width:'Ширина проёма',sill:'Низ проёма',diameter:'Диаметр',bladeDiameter:'Диаметр лопасти',bladeThickness:'Толщина лопасти',bladePitch:'Шаг витка',gauge:'Толщина профиля',headDiameter:'Габарит головки',headHeight:'Высота головки',threadPitch:'Шаг резьбы',ringPitch:'Шаг насечки',holeCount:'Количество отверстий',holeDiameter:'Диаметр отверстия',holeInset:'От края до центра',length:'Длина в плане',elevation:'Верх / отметка установки',baseElevation:'Отметка от этажа',angle:'Поворот Z',tiltX:'Поворот X',tiltY:'Поворот Y'};
 function values(item){
  const e=item.element,result={};
@@ -25,8 +26,10 @@ export function commonProperties(items){
  if(items.every(({element})=>element.kind==='wall')){
   const first=Boolean(items[0].element.loadBearing);
   fields.unshift({key:'loadBearing',label:'Несущая стена',value:items.some(({element})=>Boolean(element.loadBearing)!==first)?null:first,type:'checkbox'});
+ }
+ if(items.every(({element})=>canSetTransparency(element))){
   const transparency=items[0].element.transparency??0;
-  fields.push({key:'transparency',label:'Прозрачность стен',value:items.every(({element})=>(element.transparency??0)===transparency)?transparency:null,unit:'%',scale:1});
+  fields.push({key:'transparency',label:'Прозрачность',value:items.every(({element})=>(element.transparency??0)===transparency)?transparency:null,unit:'%',scale:1});
  }
  return fields;
 }

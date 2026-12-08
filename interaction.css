@@ -66,6 +66,11 @@
 .group-flag .toggle:indeterminate:after{transform:translateX(6px);top:7px;height:3px}
 .textures-button[aria-pressed="true"]{color:var(--blue);background:var(--blue-light)}
 .transparency-section .property-row:last-child{margin-bottom:0}
+.build-button{min-height:31px;padding:0 8px;gap:4px;border:1px solid var(--line);border-radius:6px;color:var(--secondary);font-size:11px;font-variant-numeric:tabular-nums}
+.build-button small{color:var(--muted);font-size:10px}
+#modal-content .build-value{color:var(--text);font-size:15px;font-weight:600}
+#modal-content .build-result{margin-bottom:0;min-height:1.8em}
+@media(max-width:540px){.app-header .project-title{min-width:0}.build-button{padding:0 5px}.build-button .build-prefix{display:none}}
 @media(max-width:540px){
  .foundation-dialog .modal-header,.foundation-meta,.foundation-steps,.foundation-scroll,.foundation-actions{padding-inline:12px}
  .foundation-fields{grid-template-columns:minmax(0,1fr)}

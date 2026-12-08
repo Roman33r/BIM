@@ -1173,6 +1173,47 @@ $('sheet-view').onclick=()=>actionModal('План этажа','Откроетс�
 $('modal-close').onclick=()=>$('modal').close();$('modal').addEventListener('click',event=>{if(event.target===$('modal')){const r=$('modal').getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)$('modal').close();}});
 function showAbout(){modal('Рабочее пространство','<p>Интерактивный прототип архитектурного редактора: план, 3D и свойства элементов в одном окне.</p><p>Проект сохраняется <strong>только в этом браузере</strong>. Чтобы перенести его на другое устройство, используйте «Экспорт → Проект JSON» и «Открыть».</p><p>Режим «Все этажи» показывает здание целиком. Новые элементы создаются на рабочем этаже. Все элементы можно выделять и перемещать. Проекты доступны через меню «Мои проекты». Полноценные BIM-расчёты, IFC и командная работа запланированы на следующих этапах.</p>');}
 $('about-button').onclick=showAbout;
+const buildButton=$('build-button'),buildVersion=buildButton.dataset.editorVersion;
+const buildRevision=new URL(import.meta.url).searchParams.get('v');
+const validRevision=value=>typeof value==='string'&&/^[0-9a-f]{40}$/.test(value);
+const validBuild=validRevision(buildRevision)&&/^\d+\.\d+\.\d+$/.test(buildVersion);
+const buildLabel=(version,revision)=>`${version} · ${revision.slice(0,7)}`;
+if(validBuild){
+ buildButton.innerHTML=`<span class="build-prefix">Версия</span> ${buildVersion} <small>· ${buildRevision.slice(0,7)}</small>`;
+}
+buildButton.onclick=()=>{
+ const label=validBuild?buildLabel(buildVersion,buildRevision):'Локальная версия';
+ modal('Версия редактора',`<p class="build-value">${label}</p><p class="build-result" id="build-result" role="status">${validBuild?'':'Локальная копия открыта для разработки.'}</p>
+ <div class="modal-actions"><button class="button" id="check-build" ${validBuild?'':'hidden'}>Проверить обновления</button><button class="button primary" id="apply-build" hidden>Обновить редактор</button></div>`);
+ const result=$('build-result'),check=$('check-build'),apply=$('apply-build');
+ let nextRevision=null;
+ check.onclick=async()=>{
+  check.disabled=true;apply.hidden=true;nextRevision=null;
+  result.textContent='Проверяю обновления…';
+  try{
+   const url=new URL('./version.json',import.meta.url);
+   url.searchParams.set('check',Date.now());
+   const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+   if(!response.ok)throw new Error('Version check failed');
+   const {version,revision}=await response.json();
+   if(!validRevision(revision)||typeof version!=='string'||!/^\d+\.\d+\.\d+$/.test(version))throw new Error('Invalid release');
+   if(revision===buildRevision)result.textContent='У вас последняя версия.';
+   else{
+    result.textContent=`Доступна версия ${buildLabel(version,revision)}.`;
+    nextRevision=revision;apply.hidden=false;
+   }
+  }catch{result.textContent='Не удалось проверить версию. Попробуйте ещё раз.';}
+  finally{check.disabled=false;}
+ };
+ apply.onclick=()=>{
+  if(!nextRevision)return;
+  if(draft.length||pileArea||movement){result.textContent='Завершите построение перед обновлением.';return;}
+  if(saveFailed&&!save())return;
+  const url=new URL(location.href);
+  url.searchParams.set('v',nextRevision);
+  location.assign(url.href);
+ };
+};
 function showHelp(){modal('Быстрый старт','<p>Выберите стену на плане, измените её размеры справа и откройте 3D. Для построения стены укажите две точки.</p>'+[['Камера в 3D','WASD · Q/E вверх/вниз · Shift быстрее'],['Высота деталей','Page Up / Down · Shift — 500 мм'],['Выбор / перемещение','V → перетащить'],['Выделение рамкой','Мышь / Shift + мышь'],['Добавить или убрать из выделения','Ctrl + щелчок'],['Добавить рамкой','Ctrl + перетаскивание'],['Изменение размера','Квадратные ручки'],['Поворот','Ручка или угол в свойствах'],['Шаг поворота 15°','Shift'],['Отключить привязки','Alt'],['Точный сдвиг','Стрелки / Shift+стрелки'],['Стена','W'],['Дверной проём','G → стена → размеры'],['Вставить дверь','D → пустой проём'],['Окно','O'],['Контекстное меню','Правая кнопка / Shift+F10'],['Перекрытие','P → точки → Enter'],['Фундаменты / каркас','Выберите тип слева'],['Линейка','L → две точки'],['Размер','M → две точки'],['Угловой размер','A → вершина → по точке на лучах'],['Помещение','R → два угла'],['Панорама плана','Пробел + перетаскивание'],['Масштаб','Колесо мыши'],['Вписать модель','F'],['Отмена / повтор','Ctrl+Z / Ctrl+Shift+Z'],['Дублировать','Ctrl+D'],['Удалить','Delete'],['Завершить инструмент','Esc']].map(([label,key])=>`<div class="shortcut-row"><span>${label}</span><kbd>${key}</kbd></div>`).join(''));}
 $('help-button').onclick=showHelp;
 $('estimate-button').onclick=()=>showEstimate();$('estimate-menu-button').onclick=()=>showEstimate();

@@ -6,7 +6,7 @@ import {axisElements,elementVisible,extendSelection,selectionBounds,showSelectio
 import {icon} from './icons.js';
 import {findElement} from './elements.js';
 import {angleGeometry,angleLabel} from './annotations.js';
-import {createMaterialTexture,materialSpec} from './materials.js';
+import {createMaterialMaps,materialSpec} from './materials.js';
 import {STRUCTURE_TYPES,isPileCap,isStructure,memberProfile,rimBoardSegments,screwBladeMesh,screwTipHeight} from './structures.js';
 import {elementTilts,applyElementTilts} from './spatial.js';
 import {verticalRange,canMoveVertical} from './vertical.js';
@@ -47,17 +47,33 @@ export function createScene(container,onSelect,gestures={}){
  const apertureHit=new THREE.MeshBasicMaterial({visible:false});
  const apertureOutline=new THREE.LineBasicMaterial({color:0x2164ff});
  const woodSeams=new THREE.LineBasicMaterial({color:0x735639}),plainSeams=new THREE.LineBasicMaterial({color:0x687787});
- const textures=new Map(),surfaceMaterials=new Map(),sharedMaterials=new Set([selectedMat,frame,glass,plain,plainGlass,apertureHit,apertureOutline,woodSeams,plainSeams]);
+ const textures=new Map(),surfaceMaterials=new Map(),wallMaterials=new Map(),sharedMaterials=new Set([selectedMat,frame,glass,plain,plainGlass,apertureHit,apertureOutline,woodSeams,plainSeams]);
+ const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
  function material(name,selected,textured){
   if(!textured)return selected?selectedMat:plain;
   const spec=materialSpec(name),key=spec.id+(selected?'-selected':'');
   if(!surfaceMaterials.has(key)){
-   if(!textures.has(spec.id))textures.set(spec.id,createMaterialTexture(THREE,spec));
-   const surface=new THREE.MeshStandardMaterial({map:textures.get(spec.id),roughness:.84});
-   if(selected){surface.color.set(0x9cbaff);surface.emissive.set(0x194aab);surface.emissiveIntensity=.6;}
+   if(spec.relief&&!textures.has(spec.id))textures.set(spec.id,createMaterialMaps(THREE,spec,anisotropy,()=>{dirty=true;}));
+   const maps=textures.get(spec.id);
+   const surface=new THREE.MeshStandardMaterial({color:maps?'#ffffff':spec.base,roughness:spec.roughness,metalness:spec.metalness??0,...maps});
+   if(maps)surface.normalScale.set(spec.relief,spec.relief);
+   if(selected){surface.color.lerp(new THREE.Color(0x9cbaff),.48);surface.emissive.set(0x194aab);surface.emissiveIntensity=.28;}
    surfaceMaterials.set(key,surface);sharedMaterials.add(surface);
   }
   return surfaceMaterials.get(key);
+ }
+ function wallMaterial(wall,selected,textured){
+  const base=material(wall.material,selected,textured),opacity=1-(wall.transparency??0)/100;
+  if(opacity===1)return base;
+  const key=base.id+':'+opacity;
+  if(!wallMaterials.has(key)){
+   const surface=base.clone();
+   surface.transparent=true;
+   surface.opacity=opacity;
+   surface.depthWrite=false;
+   wallMaterials.set(key,surface);
+  }
+  return wallMaterials.get(key);
  }
  function box(layer,w,h,d,x,y,z,mat,id){
   if(w<.001||h<.001||d<.001)return;
@@ -112,7 +128,14 @@ export function createScene(container,onSelect,gestures={}){
    mesh.position.set(e.x-6,y,e.y-4.5);
    mesh.receiveShadow=true;mesh.castShadow=true;mesh.userData.elementId=e.id;layer.add(mesh);
   };
-  addPileMesh(new THREE.CylinderGeometry(radius,radius,e.height-tip,32),bottom+(e.height+tip)/2);
+  const shaft=new THREE.CylinderGeometry(radius,radius,e.height-tip,32);
+  const shaftUV=shaft.attributes.uv,sides=shaft.groups[0].count;
+  const sideVertices=new Set(shaft.index.array.slice(0,sides));
+  for(let i=0;i<shaftUV.count;i++){
+   const side=sideVertices.has(i);
+   shaftUV.setXY(i,shaftUV.getX(i)*e.diameter*(side?Math.PI:1),shaftUV.getY(i)*(side?e.height-tip:e.diameter));
+  }
+  addPileMesh(shaft,bottom+(e.height+tip)/2);
   if(!tip)return;
   addPileMesh(new THREE.CylinderGeometry(radius,0,tip,32),bottom+tip/2);
   const {vertices,indices}=screwBladeMesh(e),uv=[];
@@ -189,21 +212,31 @@ export function createScene(container,onSelect,gestures={}){
 
   const joins=wallCornerJoins(floor.walls);
   for(const wall of floor.walls){
-   const mat=material(wall.material,ids.has(wall.id),textured),h=section?Math.min(wall.height,heightLimit):wall.height;
+   const selected=ids.has(wall.id),mat=wallMaterial(wall,selected,textured),h=section?Math.min(wall.height,heightLimit):wall.height;
    let wallLayer=tiltedLayer(layer,wall);
    if(wall.baseElevation){const raised=new THREE.Group();raised.position.y=wall.baseElevation;wallLayer.add(raised);wallLayer=raised;}
    const join=joins.get(wall.id),length=wallLength(wall);
    for(const {start,end,bottom,top} of wallBlocks(wall,h)){
     const mesh=localBox(wallLayer,wall,start,end,bottom,top,mat,wall.id);
+    if(!mesh)continue;
+    mesh.castShadow=!(wall.transparency>0);
     const left=start===0?(join?.start??0):0,right=end===length?(join?.end??0):0;
-    if(mesh&&(left||right)){
-     const {geometry}=mesh,vertices=geometry.attributes.position;
+    const {geometry}=mesh,vertices=geometry.attributes.position;
+    if(left||right){
      for(let i=0;i<vertices.count;i++){
       const x=vertices.getX(i),shift=x<0?left:right;
       vertices.setX(i,x+(vertices.getZ(i)<0?shift:-shift));
      }
      geometry.computeVertexNormals();
     }
+    if(mat.map){
+     const uv=geometry.attributes.uv;
+     for(let i=16;i<24;i++){
+      const position=(start+end)/2+vertices.getX(i);
+      uv.setXY(i,(i<20?1:-1)*position,(bottom+top)/2+vertices.getY(i));
+     }
+    }
+    if(selected&&wall.transparency)mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry),apertureOutline));
    }
    for(const o of wall.openings){
     if(o.hidden)continue;
@@ -268,7 +301,10 @@ export function createScene(container,onSelect,gestures={}){
   const geometries=new Set(),materials=new Set();
   for(const layer of [group,overlays])layer.traverse(child=>{if(child.geometry)geometries.add(child.geometry);if(child.material&&!Array.isArray(child.material))materials.add(child.material);});
   for(const geometry of geometries)geometry.dispose();
-  for(const m of materials)if(!sharedMaterials.has(m)){m.map?.dispose();m.dispose();}
+  const borrowedMaps=new Set(wallMaterials.values());
+  for(const m of materials)if(!sharedMaterials.has(m)&&!borrowedMaps.has(m)){m.map?.dispose();m.dispose();}
+  for(const m of borrowedMaps)m.dispose();
+  wallMaterials.clear();
   group.clear();overlays.clear();infiniteGuides.length=0;
  }
  function build(floor,ids,opts={}){
@@ -412,7 +448,8 @@ export function createScene(container,onSelect,gestures={}){
   if(!activeGroup)return;
   activeGroup.updateWorldMatrix(true,true);
   const pickables=[...activeGroup.children,...infiniteGuides.map(({line})=>line).filter(line=>line.visible)];
-  return raycaster.intersectObjects(pickables,true).find(hit=>{const id=hit.object.userData.elementId;if(!id)return false;const item=findElement(currentFloor,id);return hit.object.isMesh||['room','dimension','guide'].includes(item?.element.kind);});
+  const hits=raycaster.intersectObjects(pickables,true).filter(hit=>{const id=hit.object.userData.elementId;if(!id)return false;const item=findElement(currentFloor,id);return hit.object.isMesh||['room','dimension','guide'].includes(item?.element.kind);});
+  return hits.find(hit=>hit.object.material.opacity!==0)||hits[0];
  }
  function groundPoint(event,offsetX=0,planeY=currentFloor?.elevation??0){
   setRay(event,offsetX);

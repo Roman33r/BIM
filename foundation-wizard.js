@@ -61,7 +61,7 @@ function previewImage(level,elements,dark){
  const floor={id:level.id,name:level.name,elevation:level.elevation,height:level.height,
   walls:[],rooms:[],slabs:[],dimensions:[],furniture:[],construction:[],structures:elements};
  const bounds=planBounds(floor);
- const {content}=renderPlan(floor,{bounds,dark,grid:false,labels:false,dimensions:false});
+ const {content}=renderPlan(floor,{bounds,dark,grid:false,labels:false,dimensions:false,materialImages:{}});
  const dots=elements.filter(isRoundStructure).map(({x,y})=>`<circle cx="${x}" cy="${y}" r="${Math.max(bounds.w,bounds.h)*.006}" fill="${dark?'#9ebcff':'#215ac6'}"/>`).join('');
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}">${content}${dots}</svg>`;
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);

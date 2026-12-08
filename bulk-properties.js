@@ -25,6 +25,8 @@ export function commonProperties(items){
  if(items.every(({element})=>element.kind==='wall')){
   const first=Boolean(items[0].element.loadBearing);
   fields.unshift({key:'loadBearing',label:'Несущая стена',value:items.some(({element})=>Boolean(element.loadBearing)!==first)?null:first,type:'checkbox'});
+  const transparency=items[0].element.transparency??0;
+  fields.push({key:'transparency',label:'Прозрачность стен',value:items.every(({element})=>(element.transparency??0)===transparency)?transparency:null,unit:'%',scale:1});
  }
  return fields;
 }
@@ -42,6 +44,7 @@ export function applyBulkProperty(floor,ids,key,value){
   return;
  }
  if(!Number.isFinite(value))throw new Error('Введите корректное число.');
+ if(key==='transparency'&&(value<0||value>100))throw new Error('Прозрачность задаётся от 0 до 100%.');
  for(const {element:e} of items){
   if(key==='angle')setElementAngle(floor,e.id,value);
   else if(key==='tiltX'||key==='tiltY'){detachFixings(floor,e.id);setElementTilt(e,key,value);}

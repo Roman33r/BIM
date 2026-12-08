@@ -1,52 +1,63 @@
-const MATERIALS = [
- {name:'Кирпич', id:'brick', base:'#bd735e', line:'#edc5aa', dark:'#925649', darkLine:'#ba8980',
-  stroke:2.1, paths:[[[0,0],[100,0]],[[0,50],[100,50]],[[0,0],[0,50]],[[50,50],[50,100]]]},
- {name:'Газобетон', id:'block', base:'#c4c8bc', line:'#8c9990', dark:'#69756e', darkLine:'#9daea5',
-  stroke:1.8, paths:[[[0,0],[100,0]],[[0,50],[100,50]],[[0,0],[0,50]],[[50,50],[50,100]]],
-  dots:[[12,20,1],[28,32,1],[47,20,1.2],[78,12,1.4],[90,33,1],[18,74,1],[40,68,1.2],[60,85,1.3],[83,65,1]]},
- {name:'Бетон', id:'concrete', base:'#aeb4bd', line:'#747e8b', dark:'#687384', darkLine:'#9dabbc',
-  stroke:1.8, paths:[[[12,20],[18,14],[21,21],[12,20]],[[54,55],[58,46],[62,52],[54,55]],[[83,16],[88,21],[80,24],[83,16]],[[18,80],[25,82],[23,74],[18,80]],[[74,83],[83,86],[80,77],[74,83]]],
-  dots:[[5,35,1],[39,26,1.2],[65,10,1],[72,38,1.4],[89,60,1.4],[39,75,1.2],[46,94,1.8],[94,32,1]]},
- {name:'Дерево', id:'wood', base:'#c5a779', line:'#8c6d43', dark:'#8b6d4b', darkLine:'#c6a16f',
-  stroke:1.4, paths:[[[0,0],[100,0]],[[0,33],[100,33]],[[0,66],[100,66]],[[19,0],[19,33]],[[74,33],[74,66]],[[39,66],[39,100]],
-   [[0,16],[23,14],[38,8],[57,12],[77,18],[100,16]],[[0,53],[27,48],[49,54],[68,50],[100,53]],[[0,83],[24,77],[45,84],[72,86],[100,83]]]},
- {name:'Сталь', id:'steel', base:'#a0adba', line:'#687787', dark:'#596a7c', darkLine:'#8c9eb1',
-  stroke:1.2, paths:[[[0,19],[100,19]],[[0,46],[100,46]],[[0,78],[100,78]]]},
- {name:null, id:'other', base:'#a49aa9', line:'#6e6375', dark:'#736a7c', darkLine:'#a99ab4',
-  stroke:1.8, paths:[[[0,0],[100,100]],[[0,50],[50,100]],[[50,0],[100,50]]]}
+const MATERIALS=[
+ {name:'Кирпич',id:'brick',base:'#a27160',dark:'#805549',tile:1,roughness:.89,relief:.72},
+ {name:'Газобетон',id:'block',base:'#c0bfb7',dark:'#727770',tile:1.81,roughness:.94,relief:.52},
+ {name:'Бетон',id:'concrete',base:'#a2a3a2',dark:'#676d75',tile:2.5,roughness:.91,relief:.46},
+ {name:'Дерево',id:'wood',base:'#b49a73',dark:'#8b7150',tile:.5,roughness:.72,relief:.48},
+ {name:'Сталь',id:'steel',base:'#a0a9b5',dark:'#667181',tile:.8,roughness:.45,metalness:.48,relief:.22}
 ];
+const fallback={id:'other',base:'#a49aa9',dark:'#736a7c',tile:1,roughness:.84};
+const assetURL=(id,map)=>new URL(`./assets/materials/${id}-${map}.webp`,import.meta.url).href;
+export const materialNames=MATERIALS.map(spec=>spec.name);
+export function materialSpec(name){return MATERIALS.find(spec=>spec.name===name)||fallback;}
 
-export const materialNames=MATERIALS.flatMap(spec=>spec.name?[spec.name]:[]);
-export function materialSpec(name){return MATERIALS.find(spec=>spec.name===name)||MATERIALS.at(-1);}
-
-export function materialPatterns(dark) {
- return MATERIALS.map(spec=>{
-  const fill=dark?spec.dark:spec.base, line=dark?spec.darkLine:spec.line;
-  const paths=spec.paths.map(points=>`<polyline points="${points.map(p=>p.join(',')).join(' ')}"/>`).join('');
-  const dots=(spec.dots||[]).map(([x,y,r])=>`<circle cx="${x}" cy="${y}" r="${r}"/>`).join('');
-  const tile=spec.id==='brick'?.24:spec.id==='block'?.5:.43;
-  return `<pattern id="material-${spec.id}" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse" viewBox="0 0 100 100"><rect width="100" height="100" fill="${fill}"/><g fill="none" stroke="${line}" stroke-width="${spec.stroke}">${paths}</g><g fill="${line}">${dots}</g></pattern>`;
+export function materialPatterns(dark,images){
+ return [...MATERIALS,fallback].map(spec=>{
+  const {id,tile}=spec,base=dark?spec.dark:spec.base;
+  const image=images?images[id]:spec.relief&&assetURL(id,'color');
+  return `<pattern id="material-${id}" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse"><rect width="${tile}" height="${tile}" fill="${base}"/>${image?`<image href="${image}" width="${tile}" height="${tile}" opacity="${dark?.62:.87}"/>`:''}</pattern>`;
  }).join('');
 }
 
-export function createMaterialTexture(THREE,spec){
- const canvas=document.createElement('canvas');
- canvas.width=canvas.height=128;
- const context=canvas.getContext('2d');
- context.scale(1.28,1.28);
- context.fillStyle=spec.base;context.fillRect(0,0,100,100);
- context.strokeStyle=spec.line;context.lineWidth=spec.stroke;
- for(const points of spec.paths){
-  context.beginPath();
-  points.forEach(([x,y],i)=>i?context.lineTo(x,y):context.moveTo(x,y));
-  context.stroke();
- }
- context.fillStyle=spec.line;
- for(const [x,y,radius] of spec.dots||[]){context.beginPath();context.arc(x,y,radius,0,Math.PI*2);context.fill();}
- const texture=new THREE.CanvasTexture(canvas);
- texture.colorSpace=THREE.SRGBColorSpace;
- texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
- const repeat=spec.id==='brick'?4:spec.id==='block'?2:2.3;
- texture.repeat.set(repeat,repeat);
- return texture;
+const embeddedColors=new Map();
+export async function embedMaterialImages(names){
+ const specs=new Set(names.map(materialSpec).filter(spec=>spec.relief));
+ const entries=await Promise.all([...specs].map(async ({id})=>{
+  if(!embeddedColors.has(id)){
+   const encoded=fetch(assetURL(id,'color')).then(response=>{
+    if(!response.ok)throw new Error('Texture unavailable');
+    return response.blob();
+   }).then(blob=>new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=reject;
+    reader.readAsDataURL(blob);
+   })).catch(()=>{embeddedColors.delete(id);return '';});
+   embeddedColors.set(id,encoded);
+  }
+  return [id,await embeddedColors.get(id)];
+ }));
+ return Object.fromEntries(entries);
+}
+
+export function createMaterialMaps(THREE,spec,anisotropy,onLoad){
+ const loader=new THREE.ImageLoader();
+ const makeMap=(kind,color)=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=1;
+  const context=canvas.getContext('2d');
+  context.fillStyle=color;
+  context.fillRect(0,0,1,1);
+  const texture=new THREE.CanvasTexture(canvas);
+  if(kind==='color')texture.colorSpace=THREE.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.repeat.set(1/spec.tile,1/spec.tile);
+  texture.anisotropy=anisotropy;
+  loader.load(assetURL(spec.id,kind),image=>{
+   texture.image=image;
+   texture.needsUpdate=true;
+   onLoad();
+  });
+  return texture;
+ };
+ return {map:makeMap('color',spec.base),normalMap:makeMap('normal','#8080ff')};
 }

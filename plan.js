@@ -149,13 +149,13 @@ function floorReference(floor,color){
  for(const contour of floorTiltProjections(floor).values())outlines+=close(contour);
  return `<g class="reference-floor" data-reference-floor="${esc(floor.id)}" pointer-events="none" stroke="${color}" fill="none" stroke-width=".026" stroke-dasharray=".08 .07" opacity=".65">${outlines}</g>`;
 }
-export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,holeXray=false,draft=[],infiniteDraft=false,angleDraft,dimensionDraft,wallPreview,structurePreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
+export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,materialImages,holeXray=false,draft=[],infiniteDraft=false,angleDraft,dimensionDraft,wallPreview,structurePreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
  const colors=dark?{'--plan-text':'#dce5f2','--plan-dimension':'#778799','--wall-fill':'#737d8d','--wall-line':'#9ca9bc','--furniture-stroke':'#8794a6','--furniture-fill':'#2b3441','--plant-fill':'#394b40','--plant-stroke':'#758f7c'}:{'--plan-text':'#313b48','--plan-dimension':'#9ba3ae','--wall-fill':'#7f848c','--wall-line':'#525b67','--furniture-stroke':'#939b9f','--furniture-fill':'#fafbf9','--plant-fill':'#f0f5ee','--plant-stroke':'#a0b19c'};
  if(!textures){
   colors['--furniture-fill']='#fff';colors['--plant-fill']='#fff';
   colors['--wall-line']='#667282';
  }
- const tilePattern=textures?`<pattern id="tiles" width=".28" height=".28" patternUnits="userSpaceOnUse"><path d="M.28 0H0V.28" fill="none" stroke="${dark?'#3c4652':'#e1e5e7'}" stroke-width=".012"/></pattern>`+materialPatterns(dark):'';
+ const tilePattern=textures?`<pattern id="tiles" width=".28" height=".28" patternUnits="userSpaceOnUse"><path d="M.28 0H0V.28" fill="none" stroke="${dark?'#3c4652':'#e1e5e7'}" stroke-width=".012"/></pattern>`+materialPatterns(dark,materialImages):'';
  const cell=validGridStep(gridStep)?gridStep:.25,visualCell=cell*10**Math.max(0,Math.ceil(Math.log10(9*unit/cell)));
  const major=visualCell*5,minorColor=dark?'#354150':'#d5dce6',majorColor=dark?'#526276':'#aebbcf';
  const defs=`<defs>
@@ -191,8 +191,9 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
     +(start===0&&join.start!==undefined?'':trace([corners[3],corners[0]],attrs))
     +(end===l&&join.end!==undefined?'':trace(corners.slice(1,3),attrs));
   }).join('');
-  content+=shapes(preview?'fill="#2164ff" fill-opacity=".26"':`fill="${fill}"`);
-  if(selected)content+=shapes('fill="#2164ff" fill-opacity=".22" pointer-events="none"');
+  const opacity=1-(wall.transparency??0)/100;
+  content+=shapes(preview?'fill="#2164ff" fill-opacity=".26"':`fill="${fill}" fill-opacity="${opacity}"`);
+  if(selected&&opacity>0)content+=shapes(`fill="#2164ff" fill-opacity="${.22*opacity}" pointer-events="none"`);
   const stroke=`fill="none" stroke="${selected||preview?'#2164ff':'var(--wall-line)'}" stroke-width="${selected||preview?.035:.018}"`;
   const covered=hiddenByWall.get(wall.id);
   if(covered){

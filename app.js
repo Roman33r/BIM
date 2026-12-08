@@ -8,7 +8,7 @@ import {groupRotationOverlay} from './editor-overlay.js';
 import {snapTargets,snapPoint,snapTranslation,snapWallPoint,alignWallDraft,snapWallTranslation,INTERSECTION_ROLE} from './snapping.js';
 import {AXIS_TYPES,extendSelection,selectInPlan,selectionBounds,showSelectionBox} from './selection.js';
 import {angleLabel,angleRadius,angleValue,linearDimensionOffset} from './annotations.js';
-import {materialNames} from './materials.js';
+import {embedMaterialImages,materialNames} from './materials.js';
 import {STRUCTURE_TYPES,isStructure,isRoundStructure,isPileCap,linkedPileSelection,makeStructure,pileCapFor} from './structures.js';
 import {endpointAtLength,rulerTicks,segmentMeasurement} from './measurements.js';
 import {canTiltElement,setElementTilt,tiltFields} from './spatial.js';
@@ -365,6 +365,7 @@ function renderInspector(){
  else if(e.mode==='angle')body+=`<div class="property-row"><span class="field-label">Угол</span><span class="value-muted">${angleLabel(angleValue(e))}</span></div>`+propertyInput('radius','Радиус дуги',Math.round(e.radius*1000),{min:50,max:100000,step:1});
  else if(e.kind==='dimension')body+=`<div class="property-row"><span class="field-label">Длина</span><span class="value-muted">${fmt(wallLength(e)*1000)} мм</span></div>`+propertyInput('offset','Отступ',Math.round(e.offset*1000),{min:-100000,max:100000});
  if(['wall','slab'].includes(e.kind)||isStructure(e)){const materials=[...new Set([e.material,...materialNames])];body+=`<div class="property-row"><label for="property-material">Материал</label><select id="property-material" data-property="material">${materials.map(m=>`<option ${m===e.material?'selected':''}>${escapeHTML(m)}</option>`).join('')}</select></div>`;}
+ if(e.kind==='wall')body+=propertyInput('transparency','Прозрачность',e.transparency??0,{min:0,max:100,step:1,unit:'%'});
  body+=host?`<div class="property-row"><span class="field-label">Этаж стены</span><span class="value-muted">${escapeHTML(floor().name)}</span></div>`:`<div class="property-row"><label for="property-floorId">Этаж</label><select id="property-floorId" data-property="floorId">${floorOptions()}</select></div>`;
  if(e.kind==='doorway'||e.kind==='door'){
   const empty=e.kind==='doorway';
@@ -428,12 +429,12 @@ function updateProperty(input){
   transferSelection(input.value);
   return;
  }
- const tilt=tiltFields.includes(key),degrees=key==='angle'||tilt;
- const value=key==='holeCount'?Number(input.value):input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber/(degrees||key==='divisions'?1:1000):input.value.trim();
+ const tilt=tiltFields.includes(key),degrees=key==='angle'||tilt,percent=key==='transparency';
+ const value=key==='holeCount'?Number(input.value):input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber/(degrees||percent||key==='divisions'?1:1000):input.value.trim();
  mutate(()=>{const {element:e,host}=item;
   if(typeof value==='number'){
    if(!Number.isFinite(value))throw new Error('Введите корректное число.');
-   if(input.validity.rangeUnderflow||input.validity.rangeOverflow)throw new Error(`Допустимый диапазон — от ${input.min} до ${input.max} ${degrees?'°':key==='divisions'?'шт.':'мм'}.`);
+   if(input.validity.rangeUnderflow||input.validity.rangeOverflow)throw new Error(`Допустимый диапазон — от ${input.min} до ${input.max} ${degrees?'°':percent?'%':key==='divisions'?'шт.':'мм'}.`);
   }
   if(['elevation','baseElevation','x','y','angle','tiltX','tiltY'].includes(key))detachFixings(floor(),e.id);
   if(e.mounts&&['elevation','length','x','y','tiltX','tiltY'].includes(key))delete e.mounts;
@@ -1065,8 +1066,31 @@ function editFloor(level){
  $('floor-name').select();
 }
 function actionModal(title,description,label,callback){modal(title,`<p>${description}</p><div class="modal-actions"><button class="button" id="cancel-action">Отмена</button><button class="button primary" id="confirm-action">${label}</button></div>`);$('cancel-action').onclick=()=>$('modal').close();$('confirm-action').onclick=()=>{$('modal').close();callback();};}
-function currentPlanSVG(options){return planDirection==='top'?exportSVG(floor(),options):exportOrthographic([floor(),...otherFloors()],planDirection,options);}
-function exportProject(format){closeMenus();if(format==='print'){printPlan();return;}let data,type,extension;if(format==='json'){data=JSON.stringify(project,null,2);type='application/json';extension='json';}else{data=currentPlanSVG({labels:preferences.labels,dimensions:preferences.dimensions,holeXray:preferences.holeXray,textures:preferences.textures,axes:preferences.axes,feedback:editorFeedback});type='image/svg+xml';extension='svg';}const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=project.name.replace(/[<>:"/\\|?*]/g,'-')+(format==='svg'?' — '+floor().name:'')+'.'+extension;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast(format==='json'?'Проект скачан. Его можно открыть на другом устройстве.':'Векторный план SVG скачан.');}
+function currentPlanSVG(options,levels=[floor(),...otherFloors()],direction=planDirection){
+ return direction==='top'?exportSVG(levels[0],options):exportOrthographic(levels,direction,options);
+}
+async function exportProject(format){
+ closeMenus();
+ if(format==='print'){printPlan();return;}
+ const vector=format==='svg',extension=vector?'svg':'json',type=vector?'image/svg+xml':'application/json';
+ const name=project.name.replace(/[<>:"/\\|?*]/g,'-')+(vector?' — '+floor().name:'');
+ let data;
+ if(vector){
+  const options={labels:preferences.labels,dimensions:preferences.dimensions,holeXray:preferences.holeXray,textures:preferences.textures};
+  const direction=planDirection,levels=clone([floor(),...otherFloors()]);
+  if(options.textures){
+   const names=levels.flatMap(level=>listElements(level).map(element=>element.material||'Дерево'));
+   options.materialImages=await embedMaterialImages(names);
+  }
+  data=currentPlanSVG(options,levels,direction);
+ }else data=JSON.stringify(project,null,2);
+ const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
+ a.href=url;
+ a.download=name+'.'+extension;
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);
+ toast(vector?'Векторный план SVG скачан.':'Проект скачан. Его можно открыть на другом устройстве.');
+}
 function printPlan(){const sheet=$('print-sheet');sheet.replaceChildren();const title=document.createElement('h1');title.textContent=project.name+' · '+floor().name;sheet.append(title);const drawing=document.createElement('div');drawing.innerHTML=currentPlanSVG({labels:true,dimensions:true,holeXray:preferences.holeXray,textures:preferences.textures});sheet.append(drawing);const note=document.createElement('p');note.textContent='Схема из прототипа редактора · '+new Date().toLocaleDateString('ru-RU')+' · Масштаб зависит от настроек печати. Не является рабочей документацией.';sheet.append(note);window.print();}
 
 function syncAxisOptions(){

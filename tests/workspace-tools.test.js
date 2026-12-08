@@ -27,6 +27,23 @@ test('bulk bearing status distinguishes mixed walls and only updates the selecte
  assert.equal(floor.walls.filter(w=>w.loadBearing).length,3);
  validateProject(project);
 });
+test('wall transparency is saved, applies to the whole selection and renders in each plan view',()=>{
+ const project=createDemo(),floor=project.floors[0],wall=floor.walls[0],other=floor.walls[1];
+ const items=[wall,other].map(element=>({element}));
+ const setting=()=>commonProperties(items).find(field=>field.key==='transparency').value;
+ assert.equal(setting(),0);
+ wall.transparency=25;
+ assert.equal(setting(),null);
+ applyBulkProperty(floor,[wall.id,other.id],'transparency',60);
+ assert.equal(setting(),60);
+ assert.throws(()=>applyBulkProperty(floor,[wall.id,other.id],'transparency',101));
+ const saved=validateProject(JSON.parse(JSON.stringify(project)));
+ assert.equal(saved.floors[0].walls[0].transparency,60);
+ assert.match(renderPlan(floor,{textures:false}).content,new RegExp(`data-element="${wall.id}"[^>]*>.*?fill="#fff" fill-opacity="0.4"`,'s'));
+ assert.match(renderOrthographic([floor],'front'),new RegExp(`data-element="${wall.id}"[^>]*>[^>]*fill-opacity="0.4"`));
+ other.transparency=-1;
+ assert.throws(()=>validateProject(project));
+});
 test('bulk pile properties distinguish mixed values and update only the edited value',()=>{
  const {project,floor}=fixture(),items=floor.structures.map(element=>({element}));items[1].element.height=3;
  assert.equal(commonProperties(items).find(f=>f.key==='height').value,null);

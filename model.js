@@ -63,6 +63,39 @@ export const buildingFloor=project=>project.floors.find(floor=>!isFoundationFloo
 export function newFloor(name,elevation,height){
  return {id:uid('floor'),name,elevation,height,walls:[],slabs:[],rooms:[],dimensions:[],furniture:[],stairs:[],structures:[],construction:[]};
 }
+export function updateFloorSettings(project,floorId,settings,{shiftUpper=true}={}){
+ const floor=project.floors.find(level=>level.id===floorId);
+ if(!floor)throw new Error('Этаж не найден.');
+ const {name,elevation,height}=settings;
+ if(!Number.isFinite(height)||height<1||height>15)throw new Error('Высота этажа должна быть от 1 до 15 м.');
+ if(!Number.isFinite(elevation)||elevation< -100||elevation>200)throw new Error('Отметка этажа должна быть от −100 до 200 м.');
+ const delta=height-floor.height,tolerance=1e-6;
+ const walls=[],slabs=[],upper=[];
+ if(delta&&!isFoundationFloor(floor)){
+  for(const wall of floor.walls){
+   const base=wall.baseElevation??0;
+   if(wall.tiltX||wall.tiltY||Math.abs(base+wall.height-floor.height)>tolerance)continue;
+   const next=height-base;
+   if(next<1||next>15)throw new Error(`При этой высоте этажа стена «${wall.name}» выйдет за допустимый диапазон высот.`);
+   const opening=wall.openings.find(item=>item.sill+item.height>next+.0001);
+   if(opening)throw new Error(`В стене «${wall.name}» проём «${opening.name}» окажется выше стены. Уменьшите проём или задайте другую высоту этажа.`);
+   walls.push([wall,next]);
+  }
+  for(const slab of floor.slabs){
+   if(!slab.tiltX&&!slab.tiltY&&Math.abs((slab.baseElevation??0)-floor.height)<=tolerance)slabs.push(slab);
+  }
+  if(shiftUpper)for(const level of project.floors){
+   if(isFoundationFloor(level)||level.elevation<=floor.elevation+tolerance)continue;
+   const next=Number((level.elevation+delta).toFixed(12));
+   if(next<=elevation+tolerance||next< -100||next>200)throw new Error(`Новая отметка этажа «${level.name}» вне допустимого диапазона. Проверьте высоту и отметку пола.`);
+   upper.push([level,next]);
+  }
+ }
+ for(const [wall,next] of walls)wall.height=next;
+ for(const slab of slabs)slab.baseElevation=height;
+ for(const [level,next] of upper)level.elevation=next;
+ Object.assign(floor,{name,elevation,height});
+}
 function ensureFoundationFloor(project){
  if(foundationFloor(project))return project;
  const existing=project.floors.find(floor=>floor.name.trim().toLowerCase()==='фундамент');

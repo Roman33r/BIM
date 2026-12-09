@@ -1,4 +1,4 @@
-import {buildingFloor,clone,createDemo,createEmptyProject,foundationFloor,isFoundationFloor,newFloor,wallLength,uid,projectPoint,canPlaceOpening,polygonArea,validateProject,DOOR_SWINGS} from './model.js';
+import {buildingFloor,clone,createDemo,createEmptyProject,foundationFloor,isFoundationFloor,newFloor,updateFloorSettings,wallLength,uid,projectPoint,canPlaceOpening,polygonArea,validateProject,DOOR_SWINGS} from './model.js';
 import {renderPlan,exportSVG,planBounds} from './plan.js';
 import {hydrateIcons} from './icons.js';
 import {findElement,listElements,elementPosition,translateElement,translateSelection,detachFixings,makeFurniture,setOpeningDoor,moveSelectionToFloor,FLOOR_COLLECTIONS,FURNITURE_TYPES,assemblySelection} from './elements.js';
@@ -66,7 +66,7 @@ function selected(){return findElement(floor(),singleSelection());}
 function setSelection(ids){selectedIds=new Set(ids);}
 function snapshot(){return {project:clone(project),floorId,selection:[...selectedIds]};}
 function restore(state){const changedFloor=floorId!==state.floorId;project=clone(state.project);floorId=state.floorId;setSelection(state.selection);draft=[];hover=null;editorFeedback={};save();if(changedFloor)fitPlan();render();}
-function mutate(action,message){const before=snapshot();try{action();validateProject(project);}catch(error){project=before.project;floorId=before.floorId;setSelection(before.selection);render();toast(error.message||'Не удалось изменить элемент.');return false;}history.push(before);if(history.length>60)history.shift();future=[];project.updatedAt=new Date().toISOString();save();render();if(message)toast(message);return true;}
+function mutate(action,message,showError=toast){const before=snapshot();try{action();validateProject(project);}catch(error){project=before.project;floorId=before.floorId;setSelection(before.selection);render();showError(error.message||'Не удалось изменить элемент.');return false;}history.push(before);if(history.length>60)history.shift();future=[];project.updatedAt=new Date().toISOString();save();render();if(message)toast(message);return true;}
 function save(){try{projects=saveProjects(localStorage,projects,project);saveFailed=false;$('save-state').querySelector('span').textContent='Сохранено на устройстве';return true;}catch{saveFailed=true;$('save-state').querySelector('span').textContent='Не сохранено';toast('Хранилище браузера недоступно. Скачайте проект через «Экспорт».');return false;}}
 function savePreferences(){try{localStorage.setItem(PREFS_KEY,JSON.stringify(preferences));}catch{/* Preferences are optional. */}}
 function toast(message){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,4200);}
@@ -223,6 +223,10 @@ function renderFloors(){
  }
  hydrateIcons(list);
  $('working-floor').innerHTML=floorOptions();
+ const current=floor(),heightButton=$('edit-floor'),foundation=isFoundationFloor(current);
+ heightButton.querySelector('span').textContent=foundation?'Параметры':`Высота ${fmt(current.height,3)} м`;
+ const label=foundation?'Настроить уровень фундамента':'Изменить высоту этажа';
+ heightButton.title=label;heightButton.setAttribute('aria-label',label);
  $('show-all-floors').checked=preferences.allFloors;
 }
 function render(){
@@ -1180,10 +1184,15 @@ function editFloor(level){
  if(!level&&buildingLevels.length>=20){toast('В проекте может быть до 20 этажей здания.');return;}
  const top=buildingLevels[0];
  const initial=level||{name:`${buildingLevels.length+1} этаж`,elevation:top?Math.min(200,top.elevation+top.height):0,height:top?.height??3};
+ const building=level&&!isFoundationFloor(level);
+ const hasUpper=building&&buildingLevels.some(other=>other.elevation>level.elevation+1e-6);
  modal(level?'Настроить этаж':'Добавить этаж',`<form id="floor-form" class="floor-form">
   <label for="floor-name">Название</label><input id="floor-name" type="text" maxlength="100" required value="${escapeHTML(initial.name)}">
   <label for="floor-level">${level&&isFoundationFloor(level)?'Отметка уровня, м':'Отметка пола, м'}</label><input id="floor-level" type="number" required min="-100" max="200" step="any" value="${initial.elevation}">
   <label for="floor-height">Высота этажа, м</label><input id="floor-height" type="number" required min="1" max="15" step="any" value="${initial.height}">
+  ${building?'<p class="property-note">При изменении высоты стены до верха этажа и перекрытия на его верхней отметке подстроятся.</p>':''}
+  ${hasUpper?'<label class="floor-shift"><input id="shift-upper-floors" type="checkbox" checked> Сдвинуть этажи выше на разницу высот</label>':''}
+  <p id="floor-form-error" class="form-error" role="alert" hidden></p>
   <div class="modal-actions"><button class="button" id="cancel-floor" type="button">Отмена</button><button class="button primary" type="submit">${level?'Сохранить':'Создать этаж'}</button></div>
  </form>`);
  $('cancel-floor').onclick=()=>$('modal').close();
@@ -1193,16 +1202,18 @@ function editFloor(level){
   if(!name){$('floor-name').focus();return;}
   const settings={name,elevation:$('floor-level').valueAsNumber,height:$('floor-height').valueAsNumber};
   const ok=mutate(()=>{
-   if(level)Object.assign(floor(),settings);
+   if(level)updateFloorSettings(project,level.id,settings,{shiftUpper:$('shift-upper-floors')?.checked??false});
    else{
     const next=newFloor(settings.name,settings.elevation,settings.height);
     project.floors.push(next);
     floorId=next.id;setSelection([]);draft=[];hover=null;editorFeedback={};section=false;
    }
-  },level?'Параметры этажа сохранены':'Этаж создан');
-  if(ok){$('modal').close();if(!level)fitPlan();}
+  },level?'Параметры этажа сохранены':'Этаж создан',message=>{
+   const error=$('floor-form-error');error.textContent=message;error.hidden=false;
+  });
+  if(ok){$('modal').close();if(!level||planDirection!=='top')fitPlan();}
  };
- $('floor-name').select();
+ $(level?'floor-height':'floor-name').select();
 }
 function actionModal(title,description,label,callback){modal(title,`<p>${description}</p><div class="modal-actions"><button class="button" id="cancel-action">Отмена</button><button class="button primary" id="confirm-action">${label}</button></div>`);$('cancel-action').onclick=()=>$('modal').close();$('confirm-action').onclick=()=>{$('modal').close();callback();};}
 function currentPlanSVG(options,levels=[floor(),...otherFloors()],direction=planDirection){

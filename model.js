@@ -8,6 +8,7 @@ import {GUIDE_STYLES} from './construction-guides.js';
 import {syncPartFixings} from './assembly.js';
 import {validateVisibility} from './visibility.js';
 import {syncBoardMounts} from './board-mounts.js';
+import {STAIR_LIMITS,STAIR_NAMES,stairOutline} from './stairs.js';
 export const clone = value => structuredClone(value);
 export const wallLength = wall => Math.hypot(wall.b.x-wall.a.x,wall.b.y-wall.a.y);
 export const uid = prefix => `${prefix}-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
@@ -60,7 +61,7 @@ export const isFoundationFloor=floor=>floor.role==='foundation';
 export const foundationFloor=project=>project.floors.find(isFoundationFloor);
 export const buildingFloor=project=>project.floors.find(floor=>!isFoundationFloor(floor))??project.floors[0];
 export function newFloor(name,elevation,height){
- return {id:uid('floor'),name,elevation,height,walls:[],slabs:[],rooms:[],dimensions:[],furniture:[],structures:[],construction:[]};
+ return {id:uid('floor'),name,elevation,height,walls:[],slabs:[],rooms:[],dimensions:[],furniture:[],stairs:[],structures:[],construction:[]};
 }
 function ensureFoundationFloor(project){
  if(foundationFloor(project))return project;
@@ -99,7 +100,7 @@ export function validateProject(value){
    for(const o of w.openings){id(o.id);if(!['door','doorway','window'].includes(o.kind)||!str(o.name)||!num(o.position,0,100)||!num(o.width,0.3,10)||!num(o.height,0.3,15)||!num(o.sill,0,15)||!canPlaceOpening(w,o,o.id)
     ||o.swing!==undefined&&!Object.hasOwn(DOOR_SWINGS,o.swing)||o.openAngle!==undefined&&!num(o.openAngle,0,90))fail();}
   }
-  for(const s of f.slabs){id(s.id);if(s.kind!=='slab'||!str(s.name)||!str(s.material)||!num(s.thickness,0.05,1.5)||!Array.isArray(s.points)||s.points.length<3||s.points.length>200||!s.points.every(point)||polygonArea(s.points)<0.1||!isSimplePolygon(s.points)||!num(s.rotation??0,-360,360))fail();}
+  for(const s of f.slabs){id(s.id);if(s.kind!=='slab'||!str(s.name)||!str(s.material)||!num(s.thickness,0.05,1.5)||!Array.isArray(s.points)||s.points.length<3||s.points.length>200||!s.points.every(point)||polygonArea(s.points)<0.1||!isSimplePolygon(s.points)||!num(s.rotation??0,-360,360))fail();delete s.stairCuts;}
   for(const r of f.rooms){id(r.id);if(r.kind!=='room'||!str(r.name)||!num(r.x)||!num(r.y)||!num(r.w,0.1,100)||!num(r.h,0.1,100)||!num(r.rotation??0,-360,360))fail();}
   for(const d of f.dimensions){
    id(d.id);if(d.kind!=='dimension'||!str(d.name)||!point(d.a)||!point(d.b))fail();
@@ -111,6 +112,22 @@ export function validateProject(value){
   }
   if(!Array.isArray(f.furniture)||f.furniture.length>2000)fail();
   for(const e of f.furniture){id(e.id);if(e.kind!=='furniture'||!Object.hasOwn(FURNITURE_TYPES,e.type)||!str(e.name)||!num(e.x)||!num(e.y)||!num(e.w,.05,30)||!num(e.d,.05,30)||!num(e.height,.005,15)||!num(e.rotation,-360,360))fail();}
+  if(!Array.isArray(f.stairs)||f.stairs.length>200)fail();
+  for(const e of f.stairs){
+   const limits=STAIR_LIMITS;
+   if(!e||e.kind!=='stair'||!Object.hasOwn(STAIR_NAMES,e.type)||!point(e)||!num(e.rotation,-360,360)
+    ||!str(e.name)||!str(e.material)||!Number.isInteger(e.steps)||!num(e.steps,3,limits.steps)||isFoundationFloor(f))fail();
+   id(e.id);
+   const upper=value.floors.find(level=>level.id===e.targetFloorId);
+   if(!upper||isFoundationFloor(upper)||!num(upper.elevation-f.elevation,.05,300))throw new Error('Верхний этаж лестницы должен быть выше её начального этажа.');
+   e.height=upper.elevation-f.elevation;
+   if(e.type==='spiral'){
+    if(!num(e.diameter,limits.minDiameter,limits.maxDiameter)||!num(Math.abs(e.turn),limits.minTurn,limits.maxTurn)||typeof e.turn!=='number')fail();
+   }else{
+    if(!num(e.width,limits.minWidth,limits.maxWidth)||!Array.isArray(e.route)||e.route.length<2||e.route.length>limits.points||e.route.length>e.steps+1||!e.route.every(point))fail();
+    if(!isSimplePolygon(stairOutline(e)))throw new Error('Марши лестницы пересекаются. Измените точки или уменьшите ширину.');
+   }
+  }
   if(!Array.isArray(f.structures)||f.structures.length>2000)fail();
   for(const e of f.structures){
    if(!e||typeof e!=='object'||!Object.hasOwn(STRUCTURE_TYPES,e.type))fail();

@@ -17,6 +17,8 @@ import {selectedPileDimensions} from './pile-layout.js';
 import {validGridStep} from './grid.js';
 import {capHoles,isFastener,isRingFastener,fastenerFamily} from './hardware.js';
 import {boardMountPoints} from './board-mounts.js';
+import {stairGeometry,stairOutline} from './stairs.js';
+import {regionPath,slabRegions} from './stair-openings.js';
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const n=value=>Number(value.toFixed(4));
 const path=(d,attrs='')=>`<path d="${d}" ${attrs}/>`;
@@ -137,7 +139,7 @@ function pileSelectionOverlay(floor,selectedIds,unit){
 function floorReference(floor,color){
  const close=points=>trace([...points,points[0]]);
  const joins=wallCornerJoins(floor.walls);
- let outlines=floor.slabs.map(slab=>close(slab.points)).join('')+(floor.structures||[]).map(e=>structureShape(e,'',floor.structures)).join('');
+ let outlines=floor.slabs.map(slab=>slab.stairCuts?.length?path(regionPath(slabRegions(slab))):close(slab.points)).join('')+(floor.structures||[]).map(e=>structureShape(e,'',floor.structures)).join('');
  for(const wall of floor.walls){
   const frame=elementFrame(wall);
   for(const [start,end] of wallSegments(wall))outlines+=close(wallSegmentCorners(frame,start,end,joins.get(wall.id),true));
@@ -146,10 +148,21 @@ function floorReference(floor,color){
   const f=elementFrame(element);
   outlines+=close([[0,0],[f.w,0],[f.w,f.h],[0,f.h]].map(([x,y])=>framePoint(f,x,y)));
  }
+ for(const stair of floor.stairs||[])outlines+=close(stairOutline(stair));
  for(const contour of floorTiltProjections(floor).values())outlines+=close(contour);
  return `<g class="reference-floor" data-reference-floor="${esc(floor.id)}" pointer-events="none" stroke="${color}" fill="none" stroke-width=".026" stroke-dasharray=".08 .07" opacity=".65">${outlines}</g>`;
 }
-export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,materialImages,holeXray=false,draft=[],infiniteDraft=false,angleDraft,dimensionDraft,wallPreview,structurePreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
+function stairPlan(stair,fill,selected,preview=false){
+ const {treads,line}=stairGeometry(stair),color=selected||preview?'#2164ff':'var(--furniture-stroke)',opacity=elementOpacity(stair);
+ const material=preview?'#9cbaff':fill(stair.material);
+ const start=line.at(-2),end=line.at(-1),angle=Math.atan2(end.y-start.y,end.x-start.x)*180/Math.PI;
+ return `<g ${preview?'class="stair-preview" pointer-events="none"':`class="movable-element" data-element="${esc(stair.id)}" data-stair-type="${stair.type}"`} stroke="${color}" stroke-width="${selected?.028:.018}" ${preview?'opacity=".5"':''}>
+  ${treads.map(({points})=>`<polygon points="${coords(points)}" fill="${material}" fill-opacity="${opacity}"/>`).join('')}
+  ${trace(line,`fill="none" stroke-dasharray=".08 .05" pointer-events="none"`)}
+  <path d="M-.15 -.10L0 0L-.15 .10" transform="translate(${end.x} ${end.y}) rotate(${angle})" fill="none" pointer-events="none"/>
+ </g>`;
+}
+export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[selectedId]:[]),grid=true,gridStep=.25,labels=true,dimensions=true,dark=false,textures=true,materialImages,holeXray=false,draft=[],infiniteDraft=false,angleDraft,dimensionDraft,wallPreview,structurePreview,stairPreview,measurement,drawMeasurement,pileArea,referenceFloors=[],interactive=false,axes=false,axisTypes,unit=.02,feedback={},bounds}={}){
  const colors=dark?{'--plan-text':'#dce5f2','--plan-dimension':'#778799','--wall-fill':'#737d8d','--wall-line':'#9ca9bc','--furniture-stroke':'#8794a6','--furniture-fill':'#2b3441','--plant-fill':'#394b40','--plant-stroke':'#758f7c'}:{'--plan-text':'#313b48','--plan-dimension':'#9ba3ae','--wall-fill':'#7f848c','--wall-line':'#525b67','--furniture-stroke':'#939b9f','--furniture-fill':'#fafbf9','--plant-fill':'#f0f5ee','--plant-stroke':'#a0b19c'};
  if(!textures){
   colors['--furniture-fill']='#fff';colors['--plant-fill']='#fff';
@@ -166,13 +179,21 @@ export function renderPlan(floor,{selectedId,selectedIds=new Set(selectedId?[sel
  const guideBounds=bounds||planBounds(floor,referenceFloors);
  const surfaceFill=material=>textures?`url(#material-${materialSpec(material).id})`:'#fff';
  let content=grid?rect(-10000,-10000,20000,20000,'fill="url(#grid-major)"'):'';
- for(const slab of floor.slabs){const attrs=`fill="${surfaceFill(slab.material)}" fill-opacity="${elementOpacity(slab)*(textures?(dark?.28:.24):1)}" stroke="${selectedIds.has(slab.id)?'#2164ff':dark?'#526071':'#b5bec8'}" stroke-width="${selectedIds.has(slab.id)?.045:.015}" data-element="${esc(slab.id)}" class="movable-element"`;content+=slab.drillHoles?.length?structureShape(slab,attrs,floor.structures):`<polygon points="${coords(slab.points)}" ${attrs}/>`;}
+ for(const slab of floor.slabs){
+  const attrs=`fill="${surfaceFill(slab.material)}" fill-opacity="${elementOpacity(slab)*(textures?(dark?.28:.24):1)}" stroke="${selectedIds.has(slab.id)?'#2164ff':dark?'#526071':'#b5bec8'}" stroke-width="${selectedIds.has(slab.id)?.045:.015}" data-element="${esc(slab.id)}" class="movable-element"`;
+  if(slab.stairCuts?.length){
+   const bores=componentHoles(slab,floor.structures).filter(h=>h.top>=verticalRange(slab)[1]-1e-6);
+   content+=`<path data-stair-cutout="" fill-rule="evenodd" d="${regionPath(slabRegions(slab,bores))}" ${attrs}/>`;
+  }else content+=slab.drillHoles?.length?structureShape(slab,attrs,floor.structures):`<polygon points="${coords(slab.points)}" ${attrs}/>`;
+ }
  for(const reference of referenceFloors)content+=floorReference(reference,reference.elevation>=floor.elevation?(dark?'#7ca6e7':'#678acc'):(dark?'#c49bd5':'#a16eb8'));
  const structures=floor.structures||[];
  for(const e of structures)if(e.kind==='foundation'&&!isPileCap(e))content+=structurePlan(e,selectedIds.has(e.id),surfaceFill(e.material),dark);
  for(const e of structures)if(isPileCap(e))content+=structurePlan(e,selectedIds.has(e.id),surfaceFill(e.material),dark);
  for(const room of floor.rooms){const transform=`transform="translate(${room.x} ${room.y}) rotate(${room.rotation||0})"`;if(textures&&room.name==='Санузел')content+=rect(0,0,room.w,room.h,`${transform} fill="url(#tiles)" pointer-events="none"`);if(selectedIds.has(room.id))content+=rect(0,0,room.w,room.h,`${transform} fill="#2164ff0b" stroke="#2164ff" stroke-width=".025" stroke-dasharray=".1 .06" pointer-events="none"`);}
  content+=furniturePlan(floor.furniture,selectedIds);
+ for(const stair of floor.stairs||[])content+=stairPlan(stair,surfaceFill,selectedIds.has(stair.id));
+ if(stairPreview)content+=stairPlan(stairPreview,surfaceFill,false,true);
  const walls=wallPreview?[...floor.walls,wallPreview]:floor.walls;
  const joins=wallCornerJoins(walls),hidden=hiddenWallEnds(floor.walls,joins),hiddenByWall=new Map();
  for(const end of hidden)hiddenByWall.set(end.id,[...(hiddenByWall.get(end.id)||[]),...end.strokes]);
@@ -279,6 +300,7 @@ export function planBounds(floor,referenceFloors=[]){
   const joins=wallCornerJoins(level.walls);
   for(const wall of level.walls){const frame=elementFrame(wall);points.push(...wallSegmentCorners(frame,0,frame.w,joins.get(wall.id),true));}
   for(const s of level.slabs)points.push(...s.points);
+  for(const stair of level.stairs||[])points.push(...stairOutline(stair));
   for(const e of level.furniture){const angle=e.rotation*Math.PI/180;for(const [x,y] of [[0,0],[e.w,0],[e.w,e.d],[0,e.d]])points.push({x:e.x+x*Math.cos(angle)-y*Math.sin(angle),y:e.y+x*Math.sin(angle)+y*Math.cos(angle)});}
  }
  for(const r of floor.rooms){const f=elementFrame(r);for(const [x,y] of [[0,0],[f.w,0],[f.w,f.h],[0,f.h]])points.push(framePoint(f,x,y));}

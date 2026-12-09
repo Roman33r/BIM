@@ -19,6 +19,7 @@ import {componentGeometries} from './assembly.js';
 import {boardGeometry} from './board-mounts.js';
 import {VIEW_PRESETS,cameraStep,projectView,unprojectView} from './views.js';
 import {wallCornerJoins,wallSegmentCorners} from './wall-overlaps.js';
+import {stairGeometry} from './stairs.js';
 export function createScene(container,onSelect,gestures={}){
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
  renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','Редактируемая 3D-модель');container.append(renderer.domElement);
@@ -185,6 +186,21 @@ export function createScene(container,onSelect,gestures={}){
   const mesh=new THREE.Mesh(geometry,mat);
   mesh.position.y=top;mesh.receiveShadow=true;mesh.castShadow=mat.opacity===1;mesh.userData.elementId=id;layer.add(mesh);
  }
+ function buildStair(layer,stair,selected,textured){
+  const {treads}=stairGeometry(stair),mat=elementMaterial(stair,selected,textured);
+  const rise=stair.height/stair.steps,isSpiral=stair.type==='spiral';
+  if(isSpiral){
+   const postMaterial=withOpacity(selected?selectedMat:textured?frame:plain,elementOpacity(stair));
+   const post=new THREE.Mesh(new THREE.CylinderGeometry(.056,.056,stair.height,20),postMaterial);
+   post.position.set(stair.x-6,stair.height/2,stair.y-4.5);post.userData.elementId=stair.id;
+   post.castShadow=postMaterial.opacity===1;layer.add(post);
+  }
+  for(const tread of treads){
+   const thickness=tread.landing ? .095 : isSpiral ? .055 : rise+.045;
+   const depth=Math.min(tread.top,thickness);
+   extrudedPlate(layer,tread.points,depth,tread.top,mat,stair.id);
+  }
+ }
  function buildPile(layer,e,bottom,mat){
   const radius=e.diameter/2,tip=e.type==='screwPile'?screwTipHeight(e):0;
   const addPileMesh=(geometry,y)=>{
@@ -266,7 +282,8 @@ export function createScene(container,onSelect,gestures={}){
  function buildLevel(layer,floor,ids,opts,annotate){
   const heightLimit=1.15,textured=opts.textures!==false;
   const contour=opts.dark?outlineDark:outlineLight;
-  for(const slab of floor.slabs){const target=tiltedLayer(layer,slab),mat=elementMaterial(slab,ids.has(slab.id),textured);if(slab.drillHoles?.length)buildDrilled(target,slab,mat,floor.structures);else extrudedPlate(target,slab.points,slab.thickness,slab.baseElevation||0,mat,slab.id);}
+  for(const slab of floor.slabs){const target=tiltedLayer(layer,slab),mat=elementMaterial(slab,ids.has(slab.id),textured);if(slab.drillHoles?.length||slab.stairCuts?.length)buildDrilled(target,slab,mat,floor.structures);else extrudedPlate(target,slab.points,slab.thickness,slab.baseElevation||0,mat,slab.id);}
+  for(const stair of floor.stairs||[])buildStair(layer,stair,ids.has(stair.id),textured);
   if(opts.holeXray)for(const hole of holeVolumes({...floor,elevation:0})){
    const vertices=[],add=(a,b)=>vertices.push(new THREE.Vector3(a.x-6,a.z,a.y-4.5),new THREE.Vector3(b.x-6,b.z,b.y-4.5));
    for(const loop of hole.loops)loop.forEach((p,i)=>add(p,loop[(i+1)%loop.length]));

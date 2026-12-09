@@ -13,6 +13,8 @@ import {componentHoles,pointInside} from './assembly.js';
 import {boardMountPoints} from './board-mounts.js';
 import {guidePoints,guideDash,clipInfiniteLine} from './construction-guides.js';
 import {wallCornerJoins,wallSegmentCorners} from './wall-overlaps.js';
+import {stairGeometry} from './stairs.js';
+import {regionPath,slabRegions} from './stair-openings.js';
 
 export const VIEW_PRESETS={top:{name:'Сверху',direction:[0,1,0],up:[0,0,-1]},bottom:{name:'Снизу',direction:[0,-1,0],up:[0,0,1]},front:{name:'Спереди',direction:[0,0,1],up:[0,1,0]},back:{name:'Сзади',direction:[0,0,-1],up:[0,1,0]},left:{name:'Слева',direction:[-1,0,0],up:[0,1,0]},right:{name:'Справа',direction:[1,0,0],up:[0,1,0]}};
 export function projectView(p,view){
@@ -64,9 +66,9 @@ export function projectedElementAxes(floor,e,view,host){
 export function projectedElements(floor,view){
  floor=visibleFloor(floor);
  const joins=wallCornerJoins(floor.walls);
- const members=floor.structures||[],items=[...floor.walls,...floor.slabs,...floor.furniture,...members].map(element=>({element}));
+ const members=floor.structures||[],items=[...floor.walls,...floor.slabs,...floor.furniture,...(floor.stairs||[]),...members].map(element=>({element}));
  for(const wall of floor.walls)for(const element of wall.openings)items.push({element,host:wall});
- return items.filter(({element})=>!element.hidden&&canMoveVertical(element)).map(({element:e,host})=>{
+ return items.filter(({element})=>!element.hidden&&(canMoveVertical(element)||element.kind==='stair')).map(({element:e,host})=>{
   const support=host||(isPileCap(e)?(floor.sourceStructures||members).find(p=>p.id===e.pileId):null),tilts=elementTilts(e,support),parts=[];
   const add=(footprint,bottom,top)=>parts.push(convexOutline(footprint.flatMap(p=>[bottom,top].map(z=>{
    const tilted=applyElementTilts({...p,z},tilts);return projectView({...tilted,z:tilted.z+floor.elevation},view);
@@ -77,6 +79,10 @@ export function projectedElements(floor,view){
    for(const block of wallBlocks(e,e.height)){
     add(wallSegmentCorners(frame,block.start,block.end,joins.get(e.id),true),bottom+block.bottom,bottom+block.top);
    }
+  }else if(e.kind==='stair'){
+   for(const tread of stairGeometry(e).treads)add(tread.points,Math.max(0,tread.top-(e.type==='spiral'?.055:e.height/e.steps+.045)),tread.top);
+  }else if(e.stairCuts?.length){
+   for(const [outline] of slabRegions(e))add(outline,bottom,top);
   }else if(isFastener(e)){
    const circle=diameter=>Array.from({length:24},(_,i)=>({x:e.x+diameter/2*Math.cos(i*Math.PI/12),y:e.y+diameter/2*Math.sin(i*Math.PI/12)}));
    if(isRingFastener(e))add(circle(e.headDiameter),bottom,top);
@@ -109,6 +115,10 @@ export function renderOrthographic(floors,view,{selectedIds=new Set(),unit=.02,d
   const opacity=elementOpacity(e);
   const attrs=`fill="${fill}" fill-opacity="${opacity}" stroke="${selected?'#2164ff':dark?'#bbc8d9':'#667282'}" stroke-width="${selected?2:1}" vector-effect="non-scaling-stroke"`;
   const holes=view==='bottom'?(isPileCap(e)?capHoles(e):e.drillHoles?.length||e.type==='rimBoard'?componentHoles(e,floor.sourceStructures||floor.structures).filter(h=>Math.abs(h.bottom-verticalRange(e)[0])<1e-6):isRingFastener(e)?[{x:e.x,y:e.y,radius:e.diameter/2}]:[]):[];
+  if(view==='bottom'&&e.stairCuts?.length&&!e.tiltX&&!e.tiltY){
+   svg+=`<path data-element="${esc(e.id)}" data-kind="slab" data-stair-cutout="" d="${regionPath(slabRegions(e,holes),p=>projectView(p,'bottom'))}" fill-rule="evenodd" ${attrs}/>`;
+   continue;
+  }
   const voids=points=>holes.filter(p=>pointInside({x:p.x,y:-p.y},points,p.radius*.999)).map(p=>`M${p.x+p.radius} ${-p.y}a${p.radius} ${p.radius} 0 1 0 ${-2*p.radius} 0a${p.radius} ${p.radius} 0 1 0 ${2*p.radius} 0Z`).join('');
   svg+=`<g data-element="${esc(e.id)}" class="orthographic-element" data-kind="${e.kind}">${parts.map(points=>holes.length?`<path d="M${points.map(p=>`${p.x} ${p.y}`).join('L')}Z${voids(points)}" fill-rule="evenodd" ${attrs}/>`:`<polygon points="${points.map(p=>`${p.x},${p.y}`).join(' ')}" ${attrs}/>`).join('')}</g>`;
  }

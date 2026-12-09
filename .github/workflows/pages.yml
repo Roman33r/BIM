@@ -57,10 +57,12 @@ jobs:
           node --check estimate.js
           node --check assembly.js
           node --check hole-display.js
+          node --check stairs.js
+          node --check stair-openings.js
       - name: Prepare static site
         run: |
           mkdir -p _site
-          cp index.html styles.css interaction.css app.js model.js plan.js scene.js icons.js elements.js project-store.js furniture-plan.js furniture-scene.js transforms.js snapping.js editor-overlay.js selection.js annotations.js wall-overlaps.js materials.js structures.js measurements.js spatial.js construction-guides.js pile-layout.js foundation-layout.js foundation-wizard.js grid.js hardware.js board-mounts.js vertical.js views.js view-cube.js view-snapping.js assembly.js hole-display.js visibility.js bulk-properties.js estimate.js .nojekyll _site/
+          cp index.html styles.css interaction.css app.js model.js plan.js scene.js icons.js elements.js project-store.js furniture-plan.js furniture-scene.js transforms.js snapping.js editor-overlay.js selection.js annotations.js wall-overlaps.js materials.js structures.js measurements.js spatial.js construction-guides.js pile-layout.js foundation-layout.js foundation-wizard.js grid.js hardware.js board-mounts.js vertical.js views.js view-cube.js view-snapping.js assembly.js hole-display.js visibility.js bulk-properties.js estimate.js stairs.js stair-openings.js .nojekyll _site/
           cp -r assets vendor _site/
           sed -i -E "s~([.]/[a-zA-Z0-9_./-]+[.](js|css))([\"'])~\1?v=${GITHUB_SHA}\3~g" _site/index.html _site/*.js
           version=$(node -p "require('./package.json').version")

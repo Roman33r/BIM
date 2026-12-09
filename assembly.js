@@ -4,6 +4,7 @@ import {isStructure,isPileCap,isRoundStructure,makeStructure,memberProfile,rimBo
 import {isFastener,capHoles,FASTENER_TYPES} from './hardware.js';
 import {boardMountPoints} from './board-mounts.js';
 import {elementTilts,applyElementTilts,convexOutline} from './spatial.js';
+import {slabRegions} from './stair-openings.js';
 
 const eps=1e-7;
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
@@ -156,9 +157,18 @@ export function componentGeometries(THREE,part,members){
  for(const body of solidBodies(part,members)){
   const inside=holes.filter(h=>pointInside(h,body.footprint,h.radius*.999)),levels=[body.bottom,body.top,...inside.flatMap(h=>[Math.max(body.bottom,h.bottom),Math.min(body.top,h.top)])].filter(v=>v>=body.bottom&&v<=body.top).sort((a,b)=>a-b).filter((v,i,a)=>!i||v-a[i-1]>eps);
   for(let i=1;i<levels.length;i++){
-   const low=levels[i-1],high=levels[i],shape=new THREE.Shape();body.footprint.forEach((p,j)=>j?shape.lineTo(p.x,p.y):shape.moveTo(p.x,p.y));shape.closePath();
-   for(const h of inside)if(h.bottom<(low+high)/2&&h.top>(low+high)/2){const path=new THREE.Path();path.absarc(h.x,h.y,h.radius,0,Math.PI*2,true);shape.holes.push(path);}
-   result.push({geometry:new THREE.ExtrudeGeometry(shape,{depth:high-low,bevelEnabled:false,curveSegments:20}),top:high});
+   const low=levels[i-1],high=levels[i],middle=(low+high)/2;
+   const bores=inside.filter(h=>h.bottom<middle&&h.top>middle);
+   const trace=(path,points)=>{points.forEach((p,j)=>j?path.lineTo(p.x,p.y):path.moveTo(p.x,p.y));path.closePath();return path;};
+   const regions=part.stairCuts?.length?slabRegions(part,bores):[[body.footprint]];
+   for(const [outline,...voids] of regions){
+    const shape=trace(new THREE.Shape(),outline);
+    shape.holes=voids.map(points=>trace(new THREE.Path(),points));
+    if(!part.stairCuts?.length)for(const h of bores){
+     const path=new THREE.Path();path.absarc(h.x,h.y,h.radius,0,Math.PI*2,true);shape.holes.push(path);
+    }
+    result.push({geometry:new THREE.ExtrudeGeometry(shape,{depth:high-low,bevelEnabled:false,curveSegments:20}),top:high});
+   }
   }
  }
  return result;

@@ -20,7 +20,7 @@ export function buildEstimate(project,floorId){
    const row=rows.get(key);row.quantity++;row.floors[floor.name]=(row.floors[floor.name]||0)+1;
   };
   for(const wall of floor.walls){add(wall);for(const e of wall.openings)if(e.kind==='door'||e.kind==='window')add(e,e.kind);}
-  for(const e of [...floor.slabs,...floor.furniture,...floor.structures]){
+  for(const e of [...floor.slabs,...floor.furniture,...(floor.stairs||[]),...floor.structures]){
    if(e.type==='rim')for(const board of rimBoardSegments(e,floor.structures))add({...e,...board,type:'rimBoard',thickness:board.thickness},'rimBoard','Доска обвязки');
    else add(e);
   }

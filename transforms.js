@@ -3,6 +3,7 @@ import {angleGeometry} from './annotations.js';
 import {isLinearStructure,isRoundStructure,isPileCap,pileFootprintDiameter} from './structures.js';
 import {guidePoints} from './construction-guides.js';
 import {capHoles,isFastener} from './hardware.js';
+import {stairOutline} from './stairs.js';
 export const add=(a,b)=>({x:a.x+b.x,y:a.y+b.y});
 export const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y});
 export const mul=(a,k)=>({x:a.x*k,y:a.y*k});
@@ -23,11 +24,12 @@ export function elementFrame(e,host){
  else if(isRoundStructure(e)){w=h=pileFootprintDiameter(e);origin={x:e.x-w/2,y:e.y-h/2};}
  else if(isFastener(e)){w=h=e.headDiameter;origin=sub(sub(e,mul(u,w/2)),mul(v,h/2));}
  else if(isPileCap(e)){w=e.w;h=e.d;origin=sub(sub(e,mul(u,w/2)),mul(v,h/2));}
- else if(e.points){const xs=e.points.map(p=>dot(p,u)),ys=e.points.map(p=>dot(p,v)),left=Math.min(...xs),top=Math.min(...ys);origin=add(mul(u,left),mul(v,top));w=Math.max(...xs)-left;h=Math.max(...ys)-top;}
+ else if(e.points||e.kind==='stair'){const points=e.points||stairOutline(e),xs=points.map(p=>dot(p,u)),ys=points.map(p=>dot(p,v)),left=Math.min(...xs),top=Math.min(...ys);origin=add(mul(u,left),mul(v,top));w=Math.max(...xs)-left;h=Math.max(...ys)-top;}
  else{origin={x:e.x,y:e.y};w=e.w;h=e.d??e.h;}
  const frame={origin,w,h,u,v};frame.center=framePoint(frame,w/2,h/2);return frame;
 }
 export function elementFootprint(e,host){
+ if(e.kind==='stair')return stairOutline(e);
  if(e.points)return e.points;
  if(isRoundStructure(e)){
   const radius=pileFootprintDiameter(e)/2;
@@ -90,7 +92,7 @@ export function transformHandles(e,host,unit=.02){
  else if(e.mode==='angle'){put('a',e.a,'Первый луч');put('vertex',e.vertex,'Вершина угла');put('b',e.b,'Второй луч');put('radius',angleGeometry(e).middle,'Радиус дуги','move');}
  else if(e.kind==='dimension'){put('a',e.a,'Первая точка размера');put('b',e.b,'Вторая точка размера');put('offset',add(f.center,mul(f.v,e.offset)),'Положение размерной линии','move');}
  else if(e.points){e.points.forEach((p,i)=>{put('vertex-'+i,p,'Вершина '+(i+1));put('edge-'+i,midpoint(p,e.points[(i+1)%e.points.length]),'Середина грани '+(i+1));});}
- else{for(const [key,x,y,cursor] of [['nw',0,0,'nwse-resize'],['n',.5,0,'ns-resize'],['ne',1,0,'nesw-resize'],['e',1,.5,'ew-resize'],['se',1,1,'nwse-resize'],['s',.5,1,'ns-resize'],['sw',0,1,'nesw-resize'],['w',0,.5,'ew-resize']])put(key,framePoint(f,f.w*x,f.h*y),'Изменить размер · '+key,cursor);}
+ else if(e.kind!=='stair'){for(const [key,x,y,cursor] of [['nw',0,0,'nwse-resize'],['n',.5,0,'ns-resize'],['ne',1,0,'nesw-resize'],['e',1,.5,'ew-resize'],['se',1,1,'nwse-resize'],['s',.5,1,'ns-resize'],['sw',0,1,'nesw-resize'],['w',0,.5,'ew-resize']])put(key,framePoint(f,f.w*x,f.h*y),'Изменить размер · '+key,cursor);}
  if(!host&&!isRoundStructure(e)){const base=framePoint(f,f.w/2,0);put('rotate',sub(base,mul(f.v,30*unit)),'Повернуть элемент','grab');}
  return handles;
 }

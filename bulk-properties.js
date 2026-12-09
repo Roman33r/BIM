@@ -9,6 +9,7 @@ const labels={height:'Высота / длина',thickness:'Толщина / ш�
 function values(item){
  const e=item.element,result={};
  for(const key of Object.keys(labels))if(typeof e[key]==='number')result[key]=e[key];
+ if(e.kind==='stair')delete result.height;
  if(e.a&&e.mode!=='angle')result.length=Math.hypot(e.b.x-e.a.x,e.b.y-e.a.y);
  if(!item.host&&!isRoundStructure(e)&&!(e.kind==='guide'&&e.type==='point')&&e.kind!=='dimension')result.angle=elementAngle(e);
  if(canTiltElement(e)){result.tiltX=e.tiltX||0;result.tiltY=e.tiltY||0;}
@@ -21,7 +22,8 @@ export function commonProperties(items){
  const all=items.map(values);
  const fields=Object.keys(labels).filter(k=>all.every(v=>k in v)).map(key=>{
   const degrees=['angle','tiltX','tiltY'].includes(key),count=key==='holeCount',first=all[0][key],mixed=all.some(v=>Math.abs(v[key]-first)>1e-7);
-  return {key,label:key==='height'&&items.every(i=>isRoundStructure(i.element))?'Длина свай':labels[key],value:mixed?null:first*(degrees||count?1:1000),unit:degrees?'°':count?'шт.':'мм',scale:degrees||count?1:1000};
+  const label=key==='height'&&items.every(i=>isRoundStructure(i.element))?'Длина свай':key==='width'&&items.every(i=>i.element.kind==='stair')?'Ширина марша':labels[key];
+  return {key,label,value:mixed?null:first*(degrees||count?1:1000),unit:degrees?'°':count?'шт.':'мм',scale:degrees||count?1:1000};
  });
  if(items.every(({element})=>element.kind==='wall')){
   const first=Boolean(items[0].element.loadBearing);

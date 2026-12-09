@@ -1,6 +1,6 @@
 import {FLOOR_COLLECTIONS,listElements} from './elements.js';
-export const ELEMENT_GROUPS={wall:'Стены',doorway:'Дверные проёмы',door:'Двери',window:'Окна',slab:'Перекрытия',foundation:'Фундаменты и сваи',framing:'Балки и каркас',fastener:'Крепёж',furniture:'Мебель и оборудование',room:'Помещения',dimension:'Размеры',guide:'Вспомогательная геометрия'};
-const transparentKinds=new Set(['wall','slab','furniture','foundation','framing','fastener','door','window']);
+export const ELEMENT_GROUPS={wall:'Стены',doorway:'Дверные проёмы',door:'Двери',window:'Окна',slab:'Перекрытия',foundation:'Фундаменты и сваи',framing:'Балки и каркас',fastener:'Крепёж',furniture:'Мебель и оборудование',stair:'Лестницы',room:'Помещения',dimension:'Размеры',guide:'Вспомогательная геометрия'};
+const transparentKinds=new Set(['wall','slab','furniture','foundation','framing','fastener','door','window','stair']);
 export const canSetTransparency=element=>transparentKinds.has(element.kind);
 export const isTransparent=element=>element.transparency>0;
 export const elementOpacity=element=>isTransparent(element)?0:1;

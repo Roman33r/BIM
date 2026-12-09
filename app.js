@@ -27,6 +27,8 @@ import {commonProperties,applyBulkProperty} from './bulk-properties.js';
 import {ELEMENT_GROUPS,canSetTransparency,isTransparent,isElementShown,setGroupVisibility,visibleFloor} from './visibility.js';
 import {buildEstimate,estimateCSV} from './estimate.js';
 import {rimBoardSegments} from './structures.js';
+import {makeStair,stairOutline,STAIR_LIMITS,STAIR_NAMES,upperStairFloors} from './stairs.js';
+import {withStairOpenings} from './stair-openings.js';
 
 const $=id=>document.getElementById(id),$$=selector=>[...document.querySelectorAll(selector)];
 const STORAGE_KEY=LEGACY_KEY,PREFS_KEY='bim-workspace-preferences-v1';
@@ -37,6 +39,7 @@ try{({project,projects}=loadProjects(localStorage));const prefs=JSON.parse(local
 let floorId=buildingFloor(project).id,tool='select',view='plan',draft=[],hover=null,pan=null,spaceHeld=false,section=false,scene=null,scenePromise=null;
 let structureType='pile';
 let constructionType='dashed';
+let stairDraft=null;
 let pileArea=null,pileAreaType='screwPile',pileSpacing=1.5;
 let measuredLine=null;
 let numericDirection=null;
@@ -49,11 +52,12 @@ let selectedIds=new Set(buildingFloor(project).walls.filter(w=>w.id==='СТ-014'
 let history=[],future=[],toastTimer,saveFailed=false,movement=null,editorFeedback={},baseCamera={x:-2.1,y:-2.4,w:16.2,h:16},camera={...baseCamera};
 let cursorPoint={x:0,y:0};
 const floor=()=>project.floors.find(f=>f.id===floorId)||buildingFloor(project);
+const displayFloor=level=>withStairOpenings(level,project.floors);
 const otherFloors=()=>preferences.allFloors?project.floors.filter(f=>f.id!==floorId):[];
 function foundationWallReference(){
  const source=buildingFloor(project);
  if(!isFoundationFloor(floor())||source.id===floorId)return null;
- return {...source,slabs:[],structures:[],furniture:[],rooms:[],dimensions:[],construction:[]};
+ return {...source,slabs:[],structures:[],furniture:[],stairs:[],rooms:[],dimensions:[],construction:[]};
 }
 const planReferenceFloors=()=>preferences.allFloors?otherFloors():[foundationWallReference()].filter(Boolean);
 const elevation=value=>(value===0?'±':value>0?'+':'')+fmt(value,3);
@@ -69,9 +73,9 @@ function toast(message){clearTimeout(toastTimer);$('toast').textContent=message;
 function sceneOptions(){
  return {dark:preferences.dark,section,labels:preferences.labels,dimensions:preferences.dimensions,
   axes:preferences.axes,axisTypes:preferences.axisTypes,feedback:editorFeedback,interactive:tool==='select',
-  floors:preferences.allFloors?project.floors:null,holeXray:preferences.holeXray,textures:preferences.textures};
+  floors:preferences.allFloors?project.floors.map(displayFloor):null,holeXray:preferences.holeXray,textures:preferences.textures};
 }
-function refreshScene(){if(view!=='plan')scene?.update(floor(),selectedIds,sceneOptions());}
+function refreshScene(){if(view!=='plan')scene?.update(displayFloor(floor()),selectedIds,sceneOptions());}
 function selectMany(ids,extend=false){
  setSelection(extend?[...selectedIds,...ids]:ids);
  editorFeedback={};
@@ -126,7 +130,7 @@ function renderPlanView(){
  if(planDirection!=='top'){
   $('draw-length-form').hidden=true;$('measure-result').hidden=true;
   const unit=pixelUnit();
-  $('plan-svg').innerHTML=renderOrthographic([...otherFloors(),floor()],planDirection,{selectedIds,unit,dark:preferences.dark,grid:preferences.grid,gridStep:preferences.gridStep,holeXray:preferences.holeXray,textures:preferences.textures,feedback:editorFeedback,bounds,axes:preferences.axes,axisTypes:preferences.axisTypes})+(planDirection==='bottom'&&tool==='select'&&selectedIds.size>1?groupRotationOverlay(floor(),selectedIds,unit,true):'');
+  $('plan-svg').innerHTML=renderOrthographic([...otherFloors(),floor()].map(displayFloor),planDirection,{selectedIds,unit,dark:preferences.dark,grid:preferences.grid,gridStep:preferences.gridStep,holeXray:preferences.holeXray,textures:preferences.textures,feedback:editorFeedback,bounds,axes:preferences.axes,axisTypes:preferences.axisTypes})+(planDirection==='bottom'&&tool==='select'&&selectedIds.size>1?groupRotationOverlay(floor(),selectedIds,unit,true):'');
   return;
  }
  const start=drawingStart();
@@ -141,6 +145,13 @@ function renderPlanView(){
   else if(shape==='line'&&points.length===2){structurePreview=makeStructure(structureType,'',points);if(structureType==='rimBoard'&&preferences.snap){mountBoard(structurePreview,points);try{syncBoardMounts({structures:[...floor().structures,structurePreview]});}catch{delete structurePreview.mounts;}}}
  }
  if(structurePreview&&preferences.surfacePlacement)autoPlaceOnSurface(floor(),structurePreview);
+ let stairPreview;
+ if(tool==='stair'&&points.length>=2){
+  try{
+   const candidate=makeStair(stairDraft.type,'',points,stairDraft);
+   if(candidate.type==='spiral'||isSimplePolygon(stairOutline(candidate)))stairPreview=candidate;
+  }catch{/* The centerline stays visible while a provisional flight is too short. */}
+ }
  const measurement=tool==='measure'
   ?(draft.length&&effectiveHover?{a:draft[0],b:effectiveHover}:measuredLine?.floorId===floorId?measuredLine:null):null;
  const drawMeasurement=start&&effectiveHover&&tool!=='measure'?{a:start,b:effectiveHover}:null;
@@ -148,11 +159,12 @@ function renderPlanView(){
   ?{a:draft[0],b:draft[1],offset:Math.max(-100,Math.min(100,linearDimensionOffset(draft[0],draft[1],hover||draft[1])))}:null;
  renderMeasurement(measurement);
  renderDrawingInput(start,drawMeasurement);
- $('plan-svg').innerHTML=renderPlan(floor(),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds,referenceFloors:planReferenceFloors(),draft:['angle','measure'].includes(tool)||dimensionDraft||wallPreview?[]:points,infiniteDraft:tool==='construction'&&constructionType==='infinite',angleDraft:tool==='angle'?points:null,wallPreview,structurePreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
+ $('plan-svg').innerHTML=renderPlan(displayFloor(floor()),{selectedId:singleSelection(),selectedIds,grid:preferences.grid,gridStep:preferences.gridStep,labels:preferences.labels,dimensions:preferences.dimensions||['angle','dimension'].includes(tool),dark:preferences.dark,holeXray:preferences.holeXray,textures:preferences.textures,interactive:tool==='select',axes:preferences.axes,axisTypes:preferences.axisTypes,unit:pixelUnit(),feedback:feedbackForView(editorFeedback,'top'),bounds,referenceFloors:planReferenceFloors().map(displayFloor),draft:['angle','measure'].includes(tool)||dimensionDraft||wallPreview?[]:points,infiniteDraft:tool==='construction'&&constructionType==='infinite',angleDraft:tool==='angle'?points:null,wallPreview,structurePreview,stairPreview,measurement,pileArea,drawMeasurement,dimensionDraft}).content;
 }
 function drawingStart(){
  if(!draft.length)return null;
  if(tool==='dimension')return draft.length===1?draft[0]:null;
+ if(tool==='stair'&&stairDraft.type==='angled')return draft.at(-1);
  if(['wall','room','slab','measure','angle'].includes(tool))return tool==='angle'?draft[0]:draft.at(-1);
  if(tool==='construction'&&constructionType!=='point')return draft[0];
  if(tool==='structure'&&['line','contour'].includes(STRUCTURE_TYPES[structureType].shape))return draft.at(-1);
@@ -196,6 +208,7 @@ function floorOptions(){
 function chooseFloor(id){
  if(id===floorId||!project.floors.some(level=>level.id===id))return;
  floorId=id;setSelection([]);draft=[];hover=null;pileArea=null;measuredLine=null;editorFeedback={};section=false;
+ if(tool==='stair')setTool('select');
  if(!preferences.allFloors)fitPlan();
  render();
 }
@@ -339,6 +352,21 @@ function transparencySection(value,group=false){
   <label for="${id}">Только контур</label><div class="group-flag">${value===null?'<span class="value-muted" id="group-transparency-state">Разные</span>':''}<input class="toggle" id="${id}" ${attribute}="transparency" type="checkbox" ${value?'checked':''} ${value===null?'aria-describedby="group-transparency-state"':''}></div>
  </div></section>`;
 }
+function stairFloorOptions(level,selected){
+ return upperStairFloors(project.floors,level).map(upper=>`<option value="${escapeHTML(upper.id)}" ${upper.id===selected?'selected':''}>${escapeHTML(upper.name)} · ${elevation(upper.elevation)} м</option>`).join('');
+}
+function stairProperties(e){
+ const {steps,minWidth,maxWidth,minDiameter,maxDiameter,minTurn,maxTurn}=STAIR_LIMITS;
+ const spiral=e.type==='spiral';
+ return `<div class="property-row"><label for="property-targetFloorId">Верхний этаж</label><select id="property-targetFloorId" data-property="targetFloorId">${stairFloorOptions(floor(),e.targetFloorId)}</select></div>
+  <div class="property-row"><span class="field-label">Высота подъёма</span><span class="value-muted">${fmt(e.height*1000)} мм</span></div>
+  ${spiral?propertyInput('diameter','Диаметр',Math.round(e.diameter*1000),{min:minDiameter*1000,max:maxDiameter*1000,step:1})
+   +propertyInput('stairTurn','Угол закрутки',Math.abs(e.turn),{min:minTurn,max:maxTurn,step:1,unit:'°'})
+   +`<div class="property-row"><label for="property-stairDirection">Направление</label><select id="property-stairDirection" data-property="stairDirection"><option value="cw" ${e.turn>0?'selected':''}>По часовой</option><option value="ccw" ${e.turn<0?'selected':''}>Против часовой</option></select></div>`
+   :propertyInput('width','Ширина марша',Math.round(e.width*1000),{min:minWidth*1000,max:maxWidth*1000,step:1})}
+  ${propertyInput('steps','Ступени',e.steps,{min:Math.max(3,(e.route?.length??2)-1),max:steps,step:1,unit:'шт.'})}
+  <p class="property-note">Проём в пересекаемых плитах обновляется вместе с лестницей.</p>`;
+}
 function transferSelection(floorIdTarget){
  const current=floor(),target=project.floors.find(level=>level.id===floorIdTarget);
  if(!target||target===current||![...selectedIds].some(id=>{
@@ -374,13 +402,14 @@ function renderInspector(){
   else body+='<p class="property-note">Опорная точка участвует в привязке и выравнивании. Задайте её координаты во вкладке «Положение».</p>';
  }
  else if(isStructure(e))body+=structureProperties(e);
+ else if(e.kind==='stair')body+=stairProperties(e);
  else if(host)body+=propertyInput('width','Ширина проёма',Math.round(e.width*1000),{min:300,max:10000,step:1})+propertyInput('height','Высота проёма',Math.round(e.height*1000),{min:300,max:15000,step:1})+propertyInput('sill','Отметка низа',Math.round(e.sill*1000),{min:0,max:15000,step:1});
  else if(e.kind==='slab')body+=propertyInput('thickness','Толщина',Math.round(e.thickness*1000),{min:50,max:1500})+`<div class="property-row"><span class="field-label">Площадь</span><span class="value-muted">${fmt(polygonArea(e.points),2)} м²</span></div>`;
  else if(e.kind==='furniture')body+=propertyInput('w','Ширина',Math.round(e.w*1000),{min:50,max:30000})+propertyInput('d','Глубина',Math.round(e.d*1000),{min:50,max:30000})+propertyInput('height','Высота',Math.round(e.height*1000),{min:5,max:15000});
  else if(e.kind==='room')body+=propertyInput('w','Ширина',Math.round(e.w*1000),{min:100,max:100000})+propertyInput('h','Глубина',Math.round(e.h*1000),{min:100,max:100000})+`<div class="property-row"><span class="field-label">Площадь</span><span class="value-muted">${fmt(e.w*e.h,2)} м²</span></div>`;
  else if(e.mode==='angle')body+=`<div class="property-row"><span class="field-label">Угол</span><span class="value-muted">${angleLabel(angleValue(e))}</span></div>`+propertyInput('radius','Радиус дуги',Math.round(e.radius*1000),{min:50,max:100000,step:1});
  else if(e.kind==='dimension')body+=`<div class="property-row"><span class="field-label">Длина</span><span class="value-muted">${fmt(wallLength(e)*1000)} мм</span></div>`+propertyInput('offset','Отступ',Math.round(e.offset*1000),{min:-100000,max:100000});
- if(['wall','slab'].includes(e.kind)||isStructure(e)){const materials=[...new Set([e.material,...materialNames])];body+=`<div class="property-row"><label for="property-material">Материал</label><select id="property-material" data-property="material">${materials.map(m=>`<option ${m===e.material?'selected':''}>${escapeHTML(m)}</option>`).join('')}</select></div>`;}
+ if(['wall','slab','stair'].includes(e.kind)||isStructure(e)){const materials=[...new Set([e.material,...materialNames])];body+=`<div class="property-row"><label for="property-material">Материал</label><select id="property-material" data-property="material">${materials.map(m=>`<option ${m===e.material?'selected':''}>${escapeHTML(m)}</option>`).join('')}</select></div>`;}
  body+=host?`<div class="property-row"><span class="field-label">Этаж стены</span><span class="value-muted">${escapeHTML(floor().name)}</span></div>`:`<div class="property-row"><label for="property-floorId">Этаж</label><select id="property-floorId" data-property="floorId">${floorOptions()}</select></div>`;
  if(e.kind==='door'){
   body+=`<div class="door-properties">
@@ -451,16 +480,18 @@ function updateProperty(input){
   transferSelection(input.value);
   return;
  }
- const tilt=tiltFields.includes(key),degrees=key==='angle'||key==='openAngle'||tilt;
- const value=key==='transparency'?100*Number(input.checked):key==='holeCount'?Number(input.value):input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber/(degrees||key==='divisions'?1:1000):input.value.trim();
+ const tilt=tiltFields.includes(key),degrees=['angle','openAngle','stairTurn'].includes(key)||tilt,count=['divisions','steps'].includes(key);
+ const value=key==='transparency'?100*Number(input.checked):key==='holeCount'?Number(input.value):input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber/(degrees||count?1:1000):input.value.trim();
  mutate(()=>{const {element:e,host}=item;
   if(typeof value==='number'){
    if(!Number.isFinite(value))throw new Error('Введите корректное число.');
-   if(input.validity.rangeUnderflow||input.validity.rangeOverflow)throw new Error(`Допустимый диапазон — от ${input.min} до ${input.max} ${degrees?'°':key==='divisions'?'шт.':'мм'}.`);
+   if(input.validity.rangeUnderflow||input.validity.rangeOverflow)throw new Error(`Допустимый диапазон — от ${input.min} до ${input.max} ${degrees?'°':count?'шт.':'мм'}.`);
   }
   if(['elevation','baseElevation','x','y','angle','tiltX','tiltY'].includes(key))detachFixings(floor(),e.id);
   if(e.mounts&&['elevation','length','x','y','tiltX','tiltY'].includes(key))delete e.mounts;
   if(key==='angle')setElementAngle(floor(),e.id,value);
+  else if(key==='stairTurn')e.turn=Math.sign(e.turn)*value;
+  else if(key==='stairDirection')e.turn=(value==='cw'?1:-1)*Math.abs(e.turn);
   else if(tilt)setElementTilt(e,key,value);
   else if(key==='x'||key==='y'){const pos=elementPosition(e,host);translateElement(floor(),item.element.id,key==='x'?value-pos.x:0,key==='y'?value-pos.y:0);}
   else if(key==='length'){const old=wallLength(e),dx=(e.b.x-e.a.x)/old,dy=(e.b.y-e.a.y)/old;e.b={x:e.a.x+dx*value,y:e.a.y+dy*value};}else e[key]=value;
@@ -479,6 +510,11 @@ function updateToolHint(){
  if(tool==='mount-board')hint=draft.length?'Выберите отверстие второго оголовка':'Выберите отверстие первого оголовка';
  if(tool==='select'&&!listElements(floor()).length)hint=isFoundationFloor(floor())?'Выберите «Фундамент» или «Каркас», чтобы начать построение':'Пустой этаж · Выберите «Стена», «Плита» или добавьте мебель';
  if(tool==='slab')hint=`${floorLabel(floor())} · ${hint}`;
+ if(tool==='stair')hint=stairDraft.type==='spiral'
+  ?draft.length?'Укажите направление первой ступени':'Укажите центр винтовой лестницы'
+  :draft.length?'Укажите поворот или конец марша · Shift — под прямым углом · Enter — завершить':'Укажите начало нижнего марша';
+ $('finish-stair').hidden=tool!=='stair'||stairDraft.type!=='angled';
+ $('finish-stair').disabled=draft.length<2;
  if(tool==='angle')hint=['Укажите вершину угла','Укажите точку на первом луче','Укажите точку на втором луче'][draft.length];
  if(tool==='dimension')hint=['Размер · 1/3 · Укажите первую точку','Размер · 2/3 · Укажите вторую точку или введите длину','Размер · 3/3 · Задайте высоту размерной линии третьим щелчком'][draft.length];
  if(tool==='construction')hint=constructionType==='point'?'Укажите опорную точку для привязки':draft.length?'Укажите конец вспомогательной линии':'Укажите начало вспомогательной линии · Shift — ортогонально';
@@ -498,6 +534,8 @@ function setTool(next){
  tool=next;draft=[];hover=null;numericDirection=null;$('draw-length').value='';pileArea=null;measuredLine=null;editorFeedback={};
  $('construction-button').classList.toggle('active',next==='construction');
  $('construction-button').setAttribute('aria-pressed',String(next==='construction'));
+ $('stairs-button').classList.toggle('active',next==='stair');
+ $('stairs-button').setAttribute('aria-pressed',String(next==='stair'));
  $$('[data-tool], [data-structure-category]').forEach(button=>{
   const active=button.dataset.tool===next||next==='structure'&&button.dataset.structureCategory===STRUCTURE_TYPES[structureType].kind||next==='pile-area'&&button.dataset.structureCategory==='foundation';
   button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
@@ -575,6 +613,13 @@ function addDoorway(wall,distance){
 }
 function choosePoint(p,event){
  $('draw-length').value='';numericDirection=null;
+ if(tool==='stair'){
+  if(event.detail>1)return;
+  if(draft.length&&length(sub(p,draft.at(-1)))<.1){toast('Укажите следующую точку на расстоянии от 100 мм.');return;}
+  if(stairDraft.type==='spiral'&&draft.length){finishStair([draft[0],p]);return;}
+  if(draft.length>=Math.min(STAIR_LIMITS.points,stairDraft.steps+1)){toast('Достигнут предел точек. Нажмите Enter, чтобы завершить.');return;}
+  draft.push(p);hover=null;updateToolHint();renderPlanView();return;
+ }
  if(tool==='mount-board'){
   const mount=nearestCapHole(p);if(!mount){toast('Укажите центр отверстия оголовка.');return;}
   if(draft.length&&Math.hypot(draft[0].x-mount.point.x,draft[0].y-mount.point.y)<.05){toast('Выберите другое отверстие на расстоянии от 50 мм.');return;}
@@ -723,6 +768,11 @@ function addStructure(points,type=structureType,pile,disableSnap=false){
  mutate(()=>{if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().structures.push(e);setSelection([e.id]);},pile?'Оголовок закреплён на свае':e.name+' · добавлено');
 }
 function drawingContour(){return tool==='slab'||tool==='structure'&&STRUCTURE_TYPES[structureType].shape==='contour';}
+function finishStair(points=draft){
+ if(points.length<2){toast('Укажите как минимум две точки лестницы.');return;}
+ const stair=makeStair(stairDraft.type,uid('ЛС'),points,stairDraft);
+ if(mutate(()=>{floor().stairs.push(stair);setSelection([stair.id]);inspectorTab='geometry';},'Лестница создана'))setTool('select');
+}
 function finishContour(){
  if(draft.length<3){toast('Для контура нужны минимум три вершины.');return;}
  if(polygonArea(draft)<.1||!isSimplePolygon(draft)){toast('Контур должен иметь площадь от 0,1 м² и не пересекать себя.');return;}
@@ -775,7 +825,7 @@ function copySelected(){
   setSelection(copies.values());
  },'Копии созданы');
 }
-function elementIcon(e){return e.kind==='guide'?(e.type==='point'?'axis':'align'):isStructure(e)?STRUCTURE_TYPES[e.type].icon:e.mode==='angle'?'angle':({wall:'wall',slab:'layers',doorway:'doorway',door:'door',window:'window',furniture:'cube',room:'home',dimension:'dimension'}[e.kind]||'cube');}
+function elementIcon(e){return e.kind==='guide'?(e.type==='point'?'axis':'align'):isStructure(e)?STRUCTURE_TYPES[e.type].icon:e.mode==='angle'?'angle':({wall:'wall',slab:'layers',stair:'stair',doorway:'doorway',door:'door',window:'window',furniture:'cube',room:'home',dimension:'dimension'}[e.kind]||'cube');}
 function renderElementList(){
  const list=$('elements-list');if(!list)return;const scroll=list.scrollTop;let html='';
  $('elements-count').textContent=project.floors.reduce((n,f)=>n+listElements(f).length,0);
@@ -997,6 +1047,60 @@ function showEstimate(scope=''){
  $('estimate-csv').onclick=()=>{if(!commitPrices())return;const data=estimateCSV(buildEstimate(project,scope)),url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='Смета — '+project.name.replace(/[<>:"/\\|?*]/g,'-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);showEstimate(scope);};
 }
 function modal(title,content){$('modal').classList.remove('estimate-dialog','foundation-dialog');closeMenus();$('modal-title').textContent=title;$('modal-content').innerHTML=content;hydrateIcons($('modal-content'));$('modal').showModal();}
+function chooseStair(){
+ const level=floor(),upper=upperStairFloors(project.floors,level);
+ if(isFoundationFloor(level)){toast('Выберите этаж здания, с которого начнётся лестница.');return;}
+ if(!upper.length){
+  modal('Лестницы','<p>Для лестницы нужен этаж выше рабочего.</p><div class="modal-actions"><button type="button" class="button primary" id="stair-add-floor">Добавить этаж</button></div>');
+  $('stair-add-floor').onclick=()=>{$('modal').close();editFloor();};
+  return;
+ }
+ const {steps,minWidth,maxWidth,minDiameter,maxDiameter,minTurn,maxTurn}=STAIR_LIMITS;
+ const stepDefault=f=>Math.max(3,Math.min(steps,Math.round((f.elevation-level.elevation)/.18)));
+ modal('Лестницы',`<form id="stair-form" class="floor-form">
+  <label for="stair-type">Тип лестницы</label>
+  <select id="stair-type" name="type"><option value="angled">Маршевая по точкам (угловая)</option><option value="spiral">Винтовая</option></select>
+  <label for="stair-target">Верхний этаж</label><select id="stair-target" name="target">${stairFloorOptions(level,upper[0].id)}</select>
+  <label for="stair-steps">Количество ступеней</label><input id="stair-steps" name="steps" type="number" min="3" max="${steps}" value="${stepDefault(upper[0])}" required>
+  <div id="stair-flight-fields">
+   <label for="stair-width">Ширина марша, мм</label><input id="stair-width" name="width" type="number" min="${minWidth*1000}" max="${maxWidth*1000}" value="1000" required>
+  </div>
+  <div id="stair-spiral-fields" hidden>
+   <label for="stair-diameter">Диаметр, мм</label><input id="stair-diameter" name="diameter" type="number" min="${minDiameter*1000}" max="${maxDiameter*1000}" value="1800" required>
+   <label for="stair-turn">Угол закрутки, °</label><input id="stair-turn" name="turn" type="number" min="${minTurn}" max="${maxTurn}" value="270" required>
+   <label for="stair-direction">Направление подъёма</label><select id="stair-direction" name="direction"><option value="1">По часовой стрелке</option><option value="-1">Против часовой стрелки</option></select>
+  </div>
+  <p id="stair-draw-hint"></p>
+  <div class="modal-actions"><button class="button primary" type="submit">Разместить на плане</button></div>
+ </form>`);
+ const form=$('stair-form'),inputs=form.elements;
+ function update(){
+  const spiral=inputs.type.value==='spiral';
+  for(const [id,shown] of [['stair-flight-fields',!spiral],['stair-spiral-fields',spiral]]){
+   const group=$(id);group.hidden=!shown;
+   group.querySelectorAll('input,select').forEach(input=>input.disabled=!shown);
+  }
+  $('stair-draw-hint').textContent=spiral?'Укажите центр и направление первой ступени.':'Укажите начало, повороты и конец. На поворотах появятся площадки.';
+ }
+ inputs.type.onchange=update;
+ inputs.target.onchange=()=>{
+  if(inputs.steps.value===inputs.steps.defaultValue){
+   inputs.steps.defaultValue=stepDefault(upper.find(f=>f.id===inputs.target.value));
+   inputs.steps.value=inputs.steps.defaultValue;
+  }
+ };
+ form.onsubmit=event=>{
+  event.preventDefault();
+  const target=upper.find(f=>f.id===inputs.target.value);
+  stairDraft={type:inputs.type.value,targetFloorId:target.id,height:target.elevation-level.elevation,steps:inputs.steps.valueAsNumber};
+  if(stairDraft.type==='spiral'){
+   stairDraft.diameter=inputs.diameter.valueAsNumber/1000;
+   stairDraft.turn=inputs.turn.valueAsNumber*Number(inputs.direction.value);
+  }else stairDraft.width=inputs.width.valueAsNumber/1000;
+  $('modal').close();setTool('stair');selectMany([]);$('plan-svg').focus({preventScroll:true});
+ };
+ update();
+}
 function chooseConstruction(){
  modal('Вспомогательная геометрия',`<div class="structure-picker">
   ${[...Object.entries(GUIDE_STYLES),['point','Опорная точка']].map(([key,name])=>`<button type="button" data-construction="${key}"><i data-icon="${key==='point'?'axis':'align'}"></i><span><strong>${name}</strong><small>${key==='point'?'По точке':'По двум точкам'}</small></span></button>`).join('')}
@@ -1102,6 +1206,7 @@ function editFloor(level){
 }
 function actionModal(title,description,label,callback){modal(title,`<p>${description}</p><div class="modal-actions"><button class="button" id="cancel-action">Отмена</button><button class="button primary" id="confirm-action">${label}</button></div>`);$('cancel-action').onclick=()=>$('modal').close();$('confirm-action').onclick=()=>{$('modal').close();callback();};}
 function currentPlanSVG(options,levels=[floor(),...otherFloors()],direction=planDirection){
+ levels=levels.map(displayFloor);
  return direction==='top'?exportSVG(levels[0],options):exportOrthographic(levels,direction,options);
 }
 async function exportProject(format){
@@ -1159,11 +1264,13 @@ function setupAxisOptions(){
  });
 }
 
-function setupFurnitureLibrary(){const root=document.createElement('div');root.className='library-grid furniture-library';for(const type of ['sofa','table','chair','desk','bed','plant','stairs','cabinet','tub','basin','toilet']){const button=document.createElement('button');button.innerHTML='<i data-icon="cube"></i><strong></strong>';button.querySelector('strong').textContent=FURNITURE_TYPES[type];button.onclick=()=>{mutate(()=>{const e=makeFurniture(type,Math.round((camera.x+camera.w/2)*20)/20,Math.round((camera.y+camera.h/2)*20)/20,uid('МБ'));if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().furniture.push(e);setSelection([e.id]);},'Элемент добавлен. Перетащите его на нужное место.');setTool('select');};root.append(button);}$('library-panel').append(root);}
+function setupFurnitureLibrary(){const root=document.createElement('div');root.className='library-grid furniture-library';for(const type of ['sofa','table','chair','desk','bed','plant','stairs','cabinet','tub','basin','toilet']){const button=document.createElement('button');button.innerHTML='<i data-icon="cube"></i><strong></strong>';button.querySelector('strong').textContent=type==='stairs'?'Лестницы':FURNITURE_TYPES[type];if(type==='stairs'){button.querySelector('i').dataset.icon='stair';button.onclick=chooseStair;root.append(button);continue;}button.onclick=()=>{mutate(()=>{const e=makeFurniture(type,Math.round((camera.x+camera.w/2)*20)/20,Math.round((camera.y+camera.h/2)*20)/20,uid('МБ'));if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().furniture.push(e);setSelection([e.id]);},'Элемент добавлен. Перетащите его на нужное место.');setTool('select');};root.append(button);}$('library-panel').append(root);}
 setupFurnitureLibrary();setupAxisOptions();hydrateIcons();render();fitPlan();
 $$('[data-tool]').forEach(button=>button.addEventListener('click',()=>setTool(button.dataset.tool)));
 $$('[data-structure-category]').forEach(button=>button.onclick=()=>chooseStructure(button.dataset.structureCategory));
 $('construction-button').onclick=chooseConstruction;
+$('stairs-button').onclick=chooseStair;
+$('finish-stair').onclick=()=>finishStair();
 $$('[data-library]').forEach(button=>button.addEventListener('click',()=>setTool(button.dataset.library)));
 $$('[data-view]').forEach(button=>button.addEventListener('click',()=>{section=false;setView(button.dataset.view);refreshScene();}));
 $$('[data-sidebar]').forEach(button=>button.addEventListener('click',()=>{$$('[data-sidebar]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-selected',String(b===button));});$('project-panel').hidden=button.dataset.sidebar!=='project';$('library-panel').hidden=button.dataset.sidebar!=='library';}));
@@ -1374,7 +1481,7 @@ document.addEventListener('keydown',event=>{
   showEditorMenu({target,clientX:left+width/2,clientY:top+height/2},target.dataset.elementId||singleSelection(),null);return;
  }
  const ctrl=event.ctrlKey||event.metaKey;
- const pressed=event.key.toLowerCase(),key=/^[а-яё]$/.test(pressed)&&event.code.startsWith('Key')?event.code.slice(3).toLowerCase():pressed;if(ctrl&&key==='z'&&(movement||marquee||scene?.cancelSelection())){event.preventDefault();clearMarquee();cancelElementDrag();return;}if(ctrl&&key==='z'){event.preventDefault();event.shiftKey?redo():undo();return;}if(ctrl&&key==='y'){event.preventDefault();redo();return;}if(ctrl&&key==='d'){event.preventDefault();copySelected();return;}if(ctrl&&key==='s'){event.preventDefault();save();toast(saveFailed?'Скачайте проект через «Экспорт».':'Проект сохранён на устройстве.');return;}if(ctrl)return;if(event.code==='Space'){event.preventDefault();spaceHeld=true;return;}if(key==='escape'){clearMarquee();cancelElementDrag();draft=[];setTool('select');closeMenus();return;}if(['arrowleft','arrowright','arrowup','arrowdown'].includes(key)&&selectedIds.size){event.preventDefault();const step=event.shiftKey?.5:.05;nudgeSelected(key==='arrowleft'?-step:key==='arrowright'?step:0,key==='arrowup'?-step:key==='arrowdown'?step:0);return;}if(key==='enter'&&drawingContour()){event.preventDefault();finishContour();return;}if(['delete','backspace'].includes(key)){event.preventDefault();removeSelected();return;}if(key==='f'){fitPlan();scene?.reset();return;}if(key==='?'){showHelp();return;}const mapping={v:'select',w:'wall',g:'doorway',d:'door',o:'window',p:'slab',l:'measure',m:'dimension',a:'angle',r:'room'};if(mapping[key]){event.preventDefault();setTool(mapping[key]);}});
+ const pressed=event.key.toLowerCase(),key=/^[а-яё]$/.test(pressed)&&event.code.startsWith('Key')?event.code.slice(3).toLowerCase():pressed;if(ctrl&&key==='z'&&(movement||marquee||scene?.cancelSelection())){event.preventDefault();clearMarquee();cancelElementDrag();return;}if(ctrl&&key==='z'){event.preventDefault();event.shiftKey?redo():undo();return;}if(ctrl&&key==='y'){event.preventDefault();redo();return;}if(ctrl&&key==='d'){event.preventDefault();copySelected();return;}if(ctrl&&key==='s'){event.preventDefault();save();toast(saveFailed?'Скачайте проект через «Экспорт».':'Проект сохранён на устройстве.');return;}if(ctrl)return;if(event.code==='Space'){event.preventDefault();spaceHeld=true;return;}if(key==='escape'){clearMarquee();cancelElementDrag();draft=[];setTool('select');closeMenus();return;}if(['arrowleft','arrowright','arrowup','arrowdown'].includes(key)&&selectedIds.size){event.preventDefault();const step=event.shiftKey?.5:.05;nudgeSelected(key==='arrowleft'?-step:key==='arrowright'?step:0,key==='arrowup'?-step:key==='arrowdown'?step:0);return;}if(key==='enter'&&tool==='stair'&&stairDraft.type==='angled'){event.preventDefault();finishStair();return;}if(key==='enter'&&drawingContour()){event.preventDefault();finishContour();return;}if(key==='backspace'&&tool==='stair'){event.preventDefault();draft.pop();hover=null;editorFeedback={};updateToolHint();renderPlanView();return;}if(['delete','backspace'].includes(key)){event.preventDefault();removeSelected();return;}if(key==='f'){fitPlan();scene?.reset();return;}if(key==='?'){showHelp();return;}const mapping={v:'select',w:'wall',g:'doorway',d:'door',o:'window',p:'slab',l:'measure',m:'dimension',a:'angle',r:'room'};if(mapping[key]){event.preventDefault();setTool(mapping[key]);}});
 document.addEventListener('keyup',event=>{scene?.setMovementKey(event.code,false);if(event.code==='Space')spaceHeld=false;});window.addEventListener('blur',()=>{scene?.clearMovement();spaceHeld=false;pileArea=null;clearMarquee();cancelElementDrag();endPan();renderPlanView();});
 window.addEventListener('storage',event=>{if([STORAGE_KEY,CATALOG_KEY].includes(event.key)&&event.newValue)toast('Проект изменён в другой вкладке. Скачайте текущую копию перед перезагрузкой.');});
 if(loadWarning)toast(loadWarning);

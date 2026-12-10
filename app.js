@@ -385,6 +385,7 @@ function transferSelection(floorIdTarget){
 function renderInspector(){
  renderElementList();
  const node=$('inspector-content'),item=selected();
+ if(typeMenuAnchor&&node.contains(typeMenuAnchor))closeToolTypeMenu();
  if(selectedIds.size>1){
   renderGroupInspector(node);
   hydrateIcons(node);
@@ -459,12 +460,12 @@ function renderInspector(){
  if($('door-fill-action'))$('door-fill-action').onclick=()=>changeDoor(e.id,e.kind==='doorway');
  if($('pile-cap-action'))$('pile-cap-action').onclick=()=>selectOrAddCap(e);
  if($('detach-pile-cap'))$('detach-pile-cap').onclick=()=>mutate(()=>delete e.pileId,'Оголовок отсоединён');
- if($('cap-fasteners-action'))$('cap-fasteners-action').onclick=()=>{
+ connectTypeMenu($('cap-fasteners-action'),(anchor,last)=>{
   if(!capHoles(e).length){toast('Включите отверстия оголовка в свойствах.');return;}
-  chooseStructure('fastener',e);
- };
+  chooseStructure(anchor,'fastener',e,last);
+ });
  if($('seat-on-surface'))$('seat-on-surface').onclick=()=>mutate(()=>seatOnSurface(floor(),e),'Деталь установлена на верхнюю поверхность опоры');
- if($('fix-part'))$('fix-part').onclick=()=>chooseStructure('fastener',{fixPart:e.id});
+ connectTypeMenu($('fix-part'),(anchor,last)=>chooseStructure(anchor,'fastener',{fixPart:e.id},last));
  if($('detach-fixings'))$('detach-fixings').onclick=()=>mutate(()=>delete e.fixings,'Крепление разъединено. Отверстия и крепёж сохранены.');
  if($('split-rim'))$('split-rim').onclick=()=>mutate(()=>{
   const boards=rimBoardSegments(e,floor().structures).map((board,i)=>({...makeStructure('rimBoard',uid('ДС'),[board.a,board.b]),name:'Доска обвязки '+(i+1),thickness:board.thickness,height:e.height,elevation:e.elevation,material:e.material,...(e.designReference?{designReference:e.designReference}:{}),...(e.tiltX?{tiltX:e.tiltX}:{}),...(e.tiltY?{tiltY:e.tiltY}:{})}));
@@ -473,7 +474,7 @@ function renderInspector(){
  },'Обвязка разделена на три отдельные доски');
  if($('detach-board'))$('detach-board').onclick=()=>mutate(()=>delete e.mounts,'Доска отсоединена');
  if($('bind-board'))$('bind-board').onclick=()=>{boardBindingTarget=e.id;boardBindingMounts=[];setTool('mount-board');};
- if($('board-fasteners'))$('board-fasteners').onclick=()=>chooseStructure('fastener',{fixPart:e.id});
+ connectTypeMenu($('board-fasteners'),(anchor,last)=>chooseStructure(anchor,'fastener',{fixPart:e.id},last));
 }
 function updateProperty(input){
  const item=selected();
@@ -534,6 +535,7 @@ function updateToolHint(){
  $('tool-status').textContent=tool==='select'?'Выбор элементов':hint;
 }
 function setTool(next){
+ closeToolTypeMenu();
  if(next!=='select'&&planDirection!=='top'){planDirection='top';planCube?.setView('top');fitPlan();}
  tool=next;draft=[];hover=null;numericDirection=null;$('draw-length').value='';pileArea=null;measuredLine=null;editorFeedback={};
  $('construction-button').classList.toggle('active',next==='construction');
@@ -747,17 +749,17 @@ function mountBoard(board,points){
 function installCapFasteners(cap,type){
  if(cap.fixPart){
   const part=findElement(floor(),cap.fixPart)?.element;if(!part)return;
-  if(mutate(()=>{const created=createPartFixings(floor(),part,type,uid);setSelection([part.id]);},'Деталь закреплена. Монтажные отверстия и крепёж созданы.')){$('modal').close();setTool('select');}return;
+  if(mutate(()=>{createPartFixings(floor(),part,type,uid);setSelection([part.id]);},'Деталь закреплена. Монтажные отверстия и крепёж созданы.'))setTool('select');return;
  }
  if(cap.type==='rimBoard'){
-  try{const created=boardFasteners(cap,floor().structures,type,()=>uid('КП')).filter(e=>!floor().structures.some(other=>isFastener(other)&&other.type===type&&Math.hypot(e.x-other.x,e.y-other.y)<1e-6&&Math.abs(e.elevation-other.elevation)<1e-6));if(!created.length){toast('Такой крепёж уже установлен.');return;}$('modal').close();setTool('select');mutate(()=>{floor().structures.push(...created);setSelection(created.map(e=>e.id));},'Крепёж установлен через доску и оголовки');}catch(error){toast(error.message);}return;
+  try{const created=boardFasteners(cap,floor().structures,type,()=>uid('КП')).filter(e=>!floor().structures.some(other=>isFastener(other)&&other.type===type&&Math.hypot(e.x-other.x,e.y-other.y)<1e-6&&Math.abs(e.elevation-other.elevation)<1e-6));if(!created.length){toast('Такой крепёж уже установлен.');return;}setTool('select');mutate(()=>{floor().structures.push(...created);setSelection(created.map(e=>e.id));},'Крепёж установлен через доску и оголовки');}catch(error){toast(error.message);}return;
  }
  const holes=capHoles(cap),spec=STRUCTURE_TYPES[type];
  if(!isRingFastener({type})&&spec.sizes.diameter>capHoleSettings(cap).diameter+1e-9){toast('Крепёж шире отверстия. Увеличьте диаметр отверстий или выберите меньший крепёж.');return;}
  const created=holes.filter(p=>!floor().structures.some(e=>isFastener(e)&&e.type===type&&Math.hypot(e.x-p.x,e.y-p.y)<1e-6&&Math.abs(e.elevation-cap.elevation)<1e-6))
   .map(p=>({...makeStructure(type,uid('КП'),[p]),elevation:cap.elevation,rotation:cap.rotation}));
  if(!created.length){toast('Такой крепёж уже установлен во всех отверстиях.');return;}
- $('modal').close();setTool('select');
+ setTool('select');
  mutate(()=>{floor().structures.push(...created);setSelection(created.map(e=>e.id));},'Установлено крепежей · '+created.length);
 }
 function addStructure(points,type=structureType,pile,disableSnap=false){
@@ -967,7 +969,72 @@ function undo(){if(!history.length)return;future.push(snapshot());restore(histor
 function redo(){if(!future.length)return;history.push(snapshot());restore(future.pop());}
 function applyPreferenceButtons(){for(const [id,key] of [['grid-button','grid'],['grid-snap-button','gridSnap'],['labels-button','labels'],['dimensions-button','dimensions'],['snap-button','snap'],['guides-button','guides'],['hole-xray-button','holeXray'],['surface-placement-button','surfacePlacement'],['textures-button','textures']]){$(id).classList.toggle('active',preferences[key]);$(id).setAttribute('aria-pressed',String(preferences[key]));} $('axes-button').classList.toggle('active',preferences.axes);syncAxisOptions();}
 function togglePreference(key){preferences[key]=!preferences[key];savePreferences();render();}
+const typeMenu=$('tool-types-menu');
+let typeMenuAnchor=null;
+function closeToolTypeMenu(returnFocus=false){
+ const anchor=typeMenuAnchor;
+ if(!anchor)return;
+ typeMenuAnchor=null;
+ typeMenu.hidden=true;
+ typeMenu.replaceChildren();
+ anchor.setAttribute('aria-expanded','false');
+ if(returnFocus)anchor.focus({preventScroll:true});
+}
+function connectTypeMenu(anchor,open){
+ if(!anchor)return;
+ anchor.setAttribute('aria-haspopup','menu');
+ anchor.setAttribute('aria-controls',typeMenu.id);
+ anchor.setAttribute('aria-expanded','false');
+ anchor.onclick=()=>open(anchor,false);
+ anchor.onkeydown=event=>{
+  if(['Enter',' '].includes(event.key)){event.stopPropagation();return;}
+  if(!['ArrowDown','ArrowUp'].includes(event.key))return;
+  event.preventDefault();event.stopPropagation();
+  open(anchor,event.key==='ArrowUp');
+ };
+}
+function showToolTypeMenu(anchor,title,options,last){
+ if(typeMenuAnchor===anchor){closeToolTypeMenu(true);return;}
+ closeMenus();
+ typeMenuAnchor=anchor;
+ typeMenu.setAttribute('aria-label',title);
+ typeMenu.innerHTML=`<div class="menu-caption" aria-hidden="true">${escapeHTML(title)}</div>${options.map(({name,icon,details,current})=>`
+  <button type="button" role="menuitem" tabindex="-1" ${current?'aria-current="true"':''}><i data-icon="${icon}" aria-hidden="true"></i>
+   <span><strong>${escapeHTML(name)}</strong><small>${escapeHTML(details)}</small></span>
+   ${current?'<i class="small" data-icon="check-circle" aria-hidden="true"></i>':''}
+  </button>`).join('')}`;
+ const buttons=[...typeMenu.querySelectorAll('button')];
+ buttons.forEach((button,index)=>button.onclick=()=>{
+  closeToolTypeMenu(true);
+  options[index].action();
+ });
+ hydrateIcons(typeMenu);
+ anchor.setAttribute('aria-expanded','true');
+ typeMenu.hidden=false;
+ typeMenu.scrollTop=0;
+ const {left,right,top}=anchor.getBoundingClientRect(),{width,height}=typeMenu.getBoundingClientRect();
+ const margin=8,preferred=right+margin+width<=innerWidth-margin||left-width-margin<margin?right+margin:left-width-margin;
+ typeMenu.style.left=`${Math.max(margin,Math.min(preferred,innerWidth-width-margin))}px`;
+ typeMenu.style.top=`${Math.max(margin,Math.min(top,innerHeight-height-margin))}px`;
+ (last?buttons.at(-1):buttons[0])?.focus();
+}
+typeMenu.addEventListener('keydown',event=>{
+ event.stopPropagation();
+ if(event.key==='Escape'||event.key==='Tab'){
+  if(event.key==='Escape')event.preventDefault();
+  closeToolTypeMenu(true);return;
+ }
+ if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+ event.preventDefault();
+ const items=[...typeMenu.querySelectorAll('button')],index=items.indexOf(document.activeElement);
+ const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowUp'?-1:1)+items.length)%items.length;
+ items[next]?.focus();
+});
+document.addEventListener('scroll',event=>{
+ if(typeMenuAnchor&&event.target.contains(typeMenuAnchor))closeToolTypeMenu();
+},true);
 function closeMenus(){
+ closeToolTypeMenu();
  $('editor-menu').hidden=true;
  for(const [panel,button] of [['export-menu','export-button'],['project-menu','project-menu-button'],['axes-menu','axes-button']]){
   $(panel).hidden=true;
@@ -1030,6 +1097,7 @@ $('editor-menu').addEventListener('keydown',event=>{
 $('editor-menu').addEventListener('contextmenu',event=>event.preventDefault());
 document.addEventListener('pointerdown',event=>{
  if(!$('editor-menu').hidden&&!event.target.closest('#editor-menu'))closeMenus();
+ if(typeMenuAnchor&&!typeMenu.contains(event.target)&&!typeMenuAnchor.contains(event.target))closeToolTypeMenu();
 });
 window.addEventListener('resize',closeMenus);
 function showEstimate(scope=''){
@@ -1051,7 +1119,14 @@ function showEstimate(scope=''){
  $('estimate-csv').onclick=()=>{if(!commitPrices())return;const data=estimateCSV(buildEstimate(project,scope)),url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='Смета — '+project.name.replace(/[<>:"/\\|?*]/g,'-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);showEstimate(scope);};
 }
 function modal(title,content){$('modal').classList.remove('estimate-dialog','foundation-dialog');closeMenus();$('modal-title').textContent=title;$('modal-content').innerHTML=content;hydrateIcons($('modal-content'));$('modal').showModal();}
-function chooseStair(){
+function chooseStair(anchor,last){
+ const options=[
+  {name:'Маршевая по точкам (угловая)',icon:'stair',details:'Марши и площадки',current:tool==='stair'&&stairDraft.type==='angled',action:()=>configureStair('angled')},
+  {name:'Винтовая лестница',icon:'rotate',details:'По центру и направлению',current:tool==='stair'&&stairDraft.type==='spiral',action:()=>configureStair('spiral')}
+ ];
+ showToolTypeMenu(anchor,'Лестницы',options,last);
+}
+function configureStair(type){
  const level=floor(),upper=upperStairFloors(project.floors,level);
  if(isFoundationFloor(level)){toast('Выберите этаж здания, с которого начнётся лестница.');return;}
  if(!upper.length){
@@ -1061,32 +1136,22 @@ function chooseStair(){
  }
  const {steps,minWidth,maxWidth,minDiameter,maxDiameter,minTurn,maxTurn}=STAIR_LIMITS;
  const stepDefault=f=>Math.max(3,Math.min(steps,Math.round((f.elevation-level.elevation)/.18)));
- modal('Лестницы',`<form id="stair-form" class="floor-form">
-  <label for="stair-type">Тип лестницы</label>
-  <select id="stair-type" name="type"><option value="angled">Маршевая по точкам (угловая)</option><option value="spiral">Винтовая</option></select>
+ const spiral=type==='spiral';
+ modal(STAIR_NAMES[type],`<form id="stair-form" class="floor-form">
   <label for="stair-target">Верхний этаж</label><select id="stair-target" name="target">${stairFloorOptions(level,upper[0].id)}</select>
   <label for="stair-steps">Количество ступеней</label><input id="stair-steps" name="steps" type="number" min="3" max="${steps}" value="${stepDefault(upper[0])}" required>
-  <div id="stair-flight-fields">
-   <label for="stair-width">Ширина марша, мм</label><input id="stair-width" name="width" type="number" min="${minWidth*1000}" max="${maxWidth*1000}" value="1000" required>
-  </div>
-  <div id="stair-spiral-fields" hidden>
+  ${spiral?`
    <label for="stair-diameter">Диаметр, мм</label><input id="stair-diameter" name="diameter" type="number" min="${minDiameter*1000}" max="${maxDiameter*1000}" value="1800" required>
    <label for="stair-turn">Угол закрутки, °</label><input id="stair-turn" name="turn" type="number" min="${minTurn}" max="${maxTurn}" value="270" required>
    <label for="stair-direction">Направление подъёма</label><select id="stair-direction" name="direction"><option value="1">По часовой стрелке</option><option value="-1">Против часовой стрелки</option></select>
-  </div>
-  <p id="stair-draw-hint"></p>
+   <p id="stair-draw-hint">Укажите центр и направление первой ступени.</p>
+  `:`
+   <label for="stair-width">Ширина марша, мм</label><input id="stair-width" name="width" type="number" min="${minWidth*1000}" max="${maxWidth*1000}" value="1000" required>
+   <p id="stair-draw-hint">Укажите начало, повороты и конец. На поворотах появятся площадки.</p>
+  `}
   <div class="modal-actions"><button class="button primary" type="submit">Разместить на плане</button></div>
  </form>`);
  const form=$('stair-form'),inputs=form.elements;
- function update(){
-  const spiral=inputs.type.value==='spiral';
-  for(const [id,shown] of [['stair-flight-fields',!spiral],['stair-spiral-fields',spiral]]){
-   const group=$(id);group.hidden=!shown;
-   group.querySelectorAll('input,select').forEach(input=>input.disabled=!shown);
-  }
-  $('stair-draw-hint').textContent=spiral?'Укажите центр и направление первой ступени.':'Укажите начало, повороты и конец. На поворотах появятся площадки.';
- }
- inputs.type.onchange=update;
  inputs.target.onchange=()=>{
   if(inputs.steps.value===inputs.steps.defaultValue){
    inputs.steps.defaultValue=stepDefault(upper.find(f=>f.id===inputs.target.value));
@@ -1096,45 +1161,49 @@ function chooseStair(){
  form.onsubmit=event=>{
   event.preventDefault();
   const target=upper.find(f=>f.id===inputs.target.value);
-  stairDraft={type:inputs.type.value,targetFloorId:target.id,height:target.elevation-level.elevation,steps:inputs.steps.valueAsNumber};
-  if(stairDraft.type==='spiral'){
+  stairDraft={type,targetFloorId:target.id,height:target.elevation-level.elevation,steps:inputs.steps.valueAsNumber};
+  if(spiral){
    stairDraft.diameter=inputs.diameter.valueAsNumber/1000;
    stairDraft.turn=inputs.turn.valueAsNumber*Number(inputs.direction.value);
   }else stairDraft.width=inputs.width.valueAsNumber/1000;
   $('modal').close();setTool('stair');selectMany([]);$('plan-svg').focus({preventScroll:true});
  };
- update();
 }
-function chooseConstruction(){
- modal('Вспомогательная геометрия',`<div class="structure-picker">
-  ${[...Object.entries(GUIDE_STYLES),['point','Опорная точка']].map(([key,name])=>`<button type="button" data-construction="${key}"><i data-icon="${key==='point'?'axis':'align'}"></i><span><strong>${name}</strong><small>${key==='point'?'По точке':'По двум точкам'}</small></span></button>`).join('')}
- </div>`);
- $$('[data-construction]').forEach(button=>button.onclick=()=>{
-  constructionType=button.dataset.construction;inspectorTab='geometry';$('modal').close();setTool('construction');
- });
+function chooseConstruction(anchor,last){
+ const options=[...Object.entries(GUIDE_STYLES),['point','Опорная точка']].map(([key,name])=>({
+  name,icon:key==='point'?'axis':'align',details:key==='point'?'По точке':'По двум точкам',
+  current:tool==='construction'&&constructionType===key,
+  action:()=>{constructionType=key;inspectorTab='geometry';setTool('construction');$('plan-svg').focus({preventScroll:true});}
+ }));
+ showToolTypeMenu(anchor,'Вспомогательная геометрия',options,last);
 }
-function chooseStructure(category,cap){
- const options=Object.entries(STRUCTURE_TYPES).filter(([,spec])=>spec.kind===category&&(!cap?.fixPart||spec.sizes.headHeight));
+function chooseStructure(anchor,category,cap,last){
+ const options=category==='foundation'?[
+  {name:'Под несущими стенами',icon:'foundation',details:'Сваи, оголовки и обвязка по модели',action:()=>chooseAutoFoundation(true)},
+  {name:'Фундамент и обвязка по расчёту',icon:'foundation',details:'Автоматическая раскладка · СП 352.1325800.2017',action:()=>chooseAutoFoundation(false)},
+  {name:'Сваи по области',icon:'pile',details:'Края и деление пополам · шаг '+fmt(pileSpacing*1000)+' мм',current:tool==='pile-area',action:choosePileArea}
+ ]:[];
  const methods={round:'По точке',rect:'По точке',fastener:'По точке · Размеры в свойствах',line:'По двум точкам',contour:'По контуру'};
- modal(category==='foundation'?'Фундаменты':category==='fastener'?cap?'Крепёж в отверстия оголовка':'Крепёж':'Каркас перекрытия',`<div class="structure-picker">
-  ${category==='foundation'?`<button type="button" id="bearing-foundation-button"><i data-icon="foundation"></i><span><strong>Под несущими стенами</strong><small>Сваи, оголовки и обвязка по модели</small></span></button><button type="button" id="auto-foundation-button"><i data-icon="foundation"></i><span><strong>Фундамент и обвязка по расчёту</strong><small>Автоматическая раскладка · СП 352.1325800.2017</small></span></button><button type="button" id="pile-area-button"><i data-icon="pile"></i><span><strong>Сваи по области</strong><small>Края и деление пополам · шаг ${fmt(pileSpacing*1000)} мм</small></span></button>`:''}
-  ${options.map(([type,spec])=>`<button type="button" data-structure="${type}">
-   <i data-icon="${spec.icon}"></i><span><strong>${spec.name}</strong><small>${spec.kind==='fastener'?'Ø'+fmt(spec.sizes.diameter*1000,2)+' × '+fmt(spec.sizes.height*1000,2)+' мм · ':type==='rim'?'3 доски 200 × 50 мм · ':type==='rimBoard'?'Доска 200 × 50 мм · ':''}${cap?.fixPart?'В соединение · длина по толщине деталей':methods[spec.shape]}</small></span>
-  </button>`).join('')}
- </div>`);
- if($('pile-area-button'))$('pile-area-button').onclick=choosePileArea;
- if($('bearing-foundation-button'))$('bearing-foundation-button').onclick=()=>chooseAutoFoundation(true);
- if($('auto-foundation-button'))$('auto-foundation-button').onclick=()=>chooseAutoFoundation(false);
- $$('[data-structure]').forEach(button=>button.onclick=()=>{
-  if(cap){installCapFasteners(cap,button.dataset.structure);return;}
-  structureType=button.dataset.structure;inspectorTab='geometry';$('modal').close();
-  if(category==='foundation')chooseFloor(foundationFloor(project).id);
-  setTool('structure');
- });
+ for(const [type,spec] of Object.entries(STRUCTURE_TYPES)){
+  if(spec.kind!==category||cap?.fixPart&&!spec.sizes.headHeight)continue;
+  const size=spec.kind==='fastener'?('Ø'+fmt(spec.sizes.diameter*1000,2)+' × '+fmt(spec.sizes.height*1000,2)+' мм')
+   :({rim:'3 доски 200 × 50 мм',rimBoard:'Доска 200 × 50 мм'}[type]||'');
+  const placement=cap?.fixPart?'В соединение · длина по толщине деталей':cap?'В отверстия оголовка':methods[spec.shape];
+  options.push({name:spec.name,icon:spec.icon,details:[size,placement].filter(Boolean).join(' · '),
+   current:!cap&&tool==='structure'&&structureType===type,
+   action:()=>{
+    if(cap){installCapFasteners(cap,type);return;}
+    structureType=type;inspectorTab='geometry';
+    if(category==='foundation')chooseFloor(foundationFloor(project).id);
+    setTool('structure');$('plan-svg').focus({preventScroll:true});
+   }
+  });
+ }
+ const title=cap?.fixPart?'Крепёж для соединения':cap?'Крепёж в отверстия оголовка':anchor.getAttribute('aria-label');
+ showToolTypeMenu(anchor,title,options,last);
 }
 function chooseAutoFoundation(underWalls){
  const dialog=$('modal'),level=buildingFloor(project),target=foundationFloor(project);
- dialog.close();
  const open=underWalls?openBearingFoundationWizard:openFoundationWizard;
  open({dialog,show:content=>modal(underWalls?'Под несущими стенами':'Фундамент и обвязка',content),project,level,target,wallIds:[...selectedIds],dark:preferences.dark,
   onCreate:elements=>{
@@ -1145,7 +1214,6 @@ function chooseAutoFoundation(underWalls){
  });
 }
 function choosePileArea(){
- $('modal').close();
  modal('Сваи по области',`<form id="pile-area-form" class="floor-form">
   <label for="pile-area-type">Тип свай</label><select id="pile-area-type"><option value="screwPile">Винтовые сваи</option><option value="pile">Бетонные сваи</option></select>
   <label for="pile-area-step">Шаг свай, мм</label><input id="pile-area-step" type="number" min="100" max="100000" step="1" value="${pileSpacing*1000}" required>
@@ -1275,12 +1343,12 @@ function setupAxisOptions(){
  });
 }
 
-function setupFurnitureLibrary(){const root=document.createElement('div');root.className='library-grid furniture-library';for(const type of ['sofa','table','chair','desk','bed','plant','stairs','cabinet','tub','basin','toilet']){const button=document.createElement('button');button.innerHTML='<i data-icon="cube"></i><strong></strong>';button.querySelector('strong').textContent=type==='stairs'?'Лестницы':FURNITURE_TYPES[type];if(type==='stairs'){button.querySelector('i').dataset.icon='stair';button.onclick=chooseStair;root.append(button);continue;}button.onclick=()=>{mutate(()=>{const e=makeFurniture(type,Math.round((camera.x+camera.w/2)*20)/20,Math.round((camera.y+camera.h/2)*20)/20,uid('МБ'));if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().furniture.push(e);setSelection([e.id]);},'Элемент добавлен. Перетащите его на нужное место.');setTool('select');};root.append(button);}$('library-panel').append(root);}
+function setupFurnitureLibrary(){const root=document.createElement('div');root.className='library-grid furniture-library';for(const type of ['sofa','table','chair','desk','bed','plant','stairs','cabinet','tub','basin','toilet']){const button=document.createElement('button');button.innerHTML='<i data-icon="cube"></i><strong></strong>';button.querySelector('strong').textContent=type==='stairs'?'Лестницы':FURNITURE_TYPES[type];if(type==='stairs'){button.querySelector('i').dataset.icon='stair';connectTypeMenu(button,chooseStair);root.append(button);continue;}button.onclick=()=>{mutate(()=>{const e=makeFurniture(type,Math.round((camera.x+camera.w/2)*20)/20,Math.round((camera.y+camera.h/2)*20)/20,uid('МБ'));if(preferences.surfacePlacement)autoPlaceOnSurface(floor(),e);floor().furniture.push(e);setSelection([e.id]);},'Элемент добавлен. Перетащите его на нужное место.');setTool('select');};root.append(button);}$('library-panel').append(root);}
 setupFurnitureLibrary();setupAxisOptions();hydrateIcons();render();fitPlan();
 $$('[data-tool]').forEach(button=>button.addEventListener('click',()=>setTool(button.dataset.tool)));
-$$('[data-structure-category]').forEach(button=>button.onclick=()=>chooseStructure(button.dataset.structureCategory));
-$('construction-button').onclick=chooseConstruction;
-$('stairs-button').onclick=chooseStair;
+$$('[data-structure-category]').forEach(button=>connectTypeMenu(button,(anchor,last)=>chooseStructure(anchor,button.dataset.structureCategory,null,last)));
+connectTypeMenu($('construction-button'),chooseConstruction);
+connectTypeMenu($('stairs-button'),chooseStair);
 $('finish-stair').onclick=()=>finishStair();
 $$('[data-library]').forEach(button=>button.addEventListener('click',()=>setTool(button.dataset.library)));
 $$('[data-view]').forEach(button=>button.addEventListener('click',()=>{section=false;setView(button.dataset.view);refreshScene();}));
@@ -1299,7 +1367,9 @@ for(const [id,key] of [['grid-button','grid'],['grid-snap-button','gridSnap'],['
 $('sidebar-toggle').onclick=()=>{document.querySelector('.app-shell').classList.toggle('sidebar-hidden');scene?.resize();};
 $('export-button').onclick=()=>menu('export-menu','export-button');$('project-menu-button').onclick=()=>menu('project-menu','project-menu-button');$$('[data-export]').forEach(button=>button.onclick=()=>exportProject(button.dataset.export));
 $('new-project').onclick=showNewProject;$('my-projects').onclick=showProjects;
-document.addEventListener('click',event=>{if(!event.target.closest('.dropdown')&&!event.target.closest('#export-button')&&!event.target.closest('#project-menu-button')&&!event.target.closest('.axes-control'))closeMenus();});
+document.addEventListener('click',event=>{
+ if(!event.target.closest('.dropdown,#export-button,#project-menu-button,.axes-control,[aria-controls="tool-types-menu"]'))closeMenus();
+});
 $('import-button').onclick=()=>$('import-file').click();
 $('import-file').onchange=async event=>{const file=event.target.files[0];event.target.value='';if(!file)return;if(file.size>8*1024*1024){toast('Максимальный размер проекта — 8 МБ.');return;}try{const imported=validateProject(JSON.parse(await file.text()));actionModal('Открыть проект?',`Текущий проект будет заменён. Изменение можно отменить через Ctrl+Z. Скачайте текущий проект, если хотите сохранить отдельную копию.`,'Открыть',()=>{mutate(()=>{project=clone(imported);floorId=buildingFloor(project).id;setSelection([]);},'Проект открыт');fitPlan();});}catch(error){toast(error instanceof SyntaxError?'Не удалось прочитать JSON-файл.':error.message);}};
 $('rename-project').onclick=()=>{modal('Название проекта','<p>Название можно изменить в любой момент.</p><label for="project-name-input">Проект</label><input type="text" id="project-name-input" maxlength="100"><div class="modal-actions"><button class="button primary" id="save-project-name">Сохранить</button></div>');$('project-name-input').value=project.name;$('project-name-input').focus();const submit=()=>{const name=$('project-name-input').value.trim();if(!name)return;mutate(()=>project.name=name);$('modal').close();};$('save-project-name').onclick=submit;$('project-name-input').onkeydown=e=>{if(e.key==='Enter')submit();};};

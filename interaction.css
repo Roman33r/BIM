@@ -93,11 +93,18 @@
 .opening-action{width:100%;margin-top:8px;white-space:normal;min-height:36px;height:auto;padding:9px 10px;line-height:1.4}
 .editor-menu{position:fixed;right:auto;width:max-content;min-width:210px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto}
 .editor-menu button:focus-visible{outline-offset:-2px;background:var(--hover)}
-.structure-picker{display:grid;gap:7px}
-.structure-picker button{justify-content:flex-start;gap:14px;text-align:left;white-space:normal;padding:10px 12px;border:1px solid var(--line);border-radius:7px}
-.structure-picker button i{color:var(--blue)}
-.structure-picker strong,.structure-picker small{display:block}
-.structure-picker small{margin-top:3px;color:var(--muted)}
+.tool-types-menu{position:fixed;right:auto;z-index:30;width:min(306px,calc(100vw - 16px));max-height:min(480px,calc(100dvh - 16px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:5px}
+.tool-types-menu .menu-caption{padding:7px 8px 6px;font-size:10px;font-weight:600;color:var(--secondary)}
+.tool-types-menu button{padding:7px 8px;gap:9px;min-height:40px;white-space:normal;line-height:1.35}
+.tool-types-menu button:focus-visible{outline-offset:-2px;background:var(--hover)}
+.tool-types-menu button>i:first-child{color:var(--blue)}
+.tool-types-menu button>span{min-width:0;flex:1}
+.tool-types-menu strong{display:block;font-weight:600}
+.tool-types-menu small{margin-top:2px;line-height:1.3}
+.tool-types-menu button[aria-current="true"]{color:var(--blue);background:var(--blue-light)}
+.tools-top .tool[aria-controls="tool-types-menu"]{position:relative}
+.tools-top .tool[aria-controls="tool-types-menu"]::after{content:'';position:absolute;right:4px;top:50%;width:4px;height:4px;border:solid currentColor;border-width:1px 1px 0 0;transform:translateY(-50%) rotate(45deg);opacity:.7}
+.tools-top .tool[aria-expanded="true"]{color:var(--blue);background:var(--blue-light)}
 .group-actions>.button{margin:0 3px 12px 0}
 .plan-ruler,.plan-ruler-unit{position:absolute;background:var(--panel-soft);color:var(--secondary);z-index:1;pointer-events:none;overflow:hidden}
 .plan-ruler-x{top:0;left:24px;right:0;height:22px;border-bottom:1px solid var(--line)}
